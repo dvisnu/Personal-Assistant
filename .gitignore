@@ -1,6 +1,7 @@
 # --- Secrets: API keys must NEVER be committed ---
 .env
 .env.*
+!.env.example
 *.key
 auth.json
 

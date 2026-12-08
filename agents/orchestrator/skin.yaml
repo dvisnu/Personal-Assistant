@@ -1,0 +1,9 @@
+# CLI look for Argus. Missing keys inherit from Hermes's built-in "default" skin.
+name: argus
+description: Argus personal assistant
+
+branding:
+  agent_name: "Argus"
+  welcome: "Argus ready. /help for commands."
+  goodbye: "Argus out."
+  response_label: " ◆ Argus "

@@ -1,0 +1,33 @@
+# Argus (orchestrator) = Hermes's default profile.
+# Our overrides to Hermes's config.yaml (%LOCALAPPDATA%\hermes\config.yaml).
+# Only the keys WE chose live here; everything else stays at Hermes defaults.
+# No secrets in this file: keys live in Hermes's .env (see .env.example).
+# Applied by: python scripts/deploy.py
+
+# Main agent (the future orchestrator)
+model:
+  provider: nvidia
+  default: nvidia/nemotron-3-ultra-550b-a55b
+  base_url: https://integrate.api.nvidia.com/v1
+
+# Tried in order when the main model fails (rate limit, outage, auth error).
+fallback_providers:
+  # 1. Same model, different provider: same quality, separate quota
+  - provider: openrouter
+    model: nvidia/nemotron-3-ultra-550b-a55b:free
+    base_url: https://openrouter.ai/api/v1
+    api_mode: chat_completions
+  # 2. Last resort: fast, 500 requests/day
+  - provider: gemini
+    model: gemini-3.5-flash-lite
+    base_url: https://generativelanguage.googleapis.com/v1beta
+
+# Code-enforced safety: Hermes itself stops and asks before any command matching its
+# dangerous-pattern list (rm -r, overwrites, ...), whatever the model decides.
+# Default "smart" lets an extra LLM call judge risk: costs quota and can wave things through.
+approvals:
+  mode: manual
+
+# Our custom look (agents/orchestrator/skin.yaml → skins/argus.yaml)
+display:
+  skin: argus

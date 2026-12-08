@@ -28,11 +28,23 @@ script copies them into the Hermes home folder (`%LOCALAPPDATA%\hermes`).
 
 | Path | Purpose |
 |---|---|
-| `agents/<name>/` | One folder per agent: `SOUL.md` (identity) + config (added in Phase 1+) |
+| `agents/orchestrator/` | **Argus**, the main agent (= Hermes's default profile): `SOUL.md` + `config.yaml` |
+| `agents/<name>/` | One folder per specialist (= a Hermes profile of the same name) |
+| `scripts/deploy.py` | Applies `agents/` to Hermes. Run with `--dry-run` first |
 | `skills/` | Our custom Hermes skills (`SKILL.md` files) |
+| `.env.example` | Which API keys are needed (real values live only in Hermes's `.env`) |
 | `storage/` | The File agent's sandbox: user files live here (not committed to git) |
 | `docs/LEARNING.md` | Lesson notes, written as we build |
 | `docs/models.md` | Which model each agent uses, and why |
+
+## Deploying changes
+
+```powershell
+python scripts/deploy.py --dry-run   # preview
+python scripts/deploy.py             # apply (old SOUL.md is backed up)
+```
+
+Then start a new Hermes session: SOUL and memory are loaded at session start.
 
 ## Roadmap
 
