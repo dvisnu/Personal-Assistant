@@ -30,6 +30,7 @@ script copies them into the Hermes home folder (`%LOCALAPPDATA%\hermes`).
 |---|---|
 | `agents/orchestrator/` | **Argus**, the main agent (= Hermes's default profile): `SOUL.md` + `config.yaml` |
 | `agents/<name>/` | One folder per specialist (= a Hermes profile of the same name) |
+| `agents/research/` | **Research agent**: web-only tools, cited briefs. Try it: `hermes -p research chat` |
 | `scripts/deploy.py` | Applies `agents/` to Hermes. Run with `--dry-run` first |
 | `skills/` | Our custom Hermes skills (`SKILL.md` files) |
 | `.env.example` | Which API keys are needed (real values live only in Hermes's `.env`) |

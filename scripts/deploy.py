@@ -72,6 +72,17 @@ def flatten(tree: dict, prefix: str = ""):
             yield path, value
 
 
+def expand(value):
+    """Replace the {{repo}} placeholder with this repo's path (forward slashes), recursively."""
+    if isinstance(value, str):
+        return value.replace("{{repo}}", REPO.as_posix())
+    if isinstance(value, list):
+        return [expand(v) for v in value]
+    if isinstance(value, dict):
+        return {k: expand(v) for k, v in value.items()}
+    return value
+
+
 def to_cli(value) -> str:
     """Python value -> the string `hermes config set` expects."""
     if isinstance(value, (list, dict)):
@@ -94,7 +105,7 @@ def current_value(profile: str | None, key: str):
 
 
 def deploy_config(profile: str | None, config_file: Path, dry_run: bool) -> int:
-    wanted = yaml.safe_load(config_file.read_text(encoding="utf-8")) or {}
+    wanted = expand(yaml.safe_load(config_file.read_text(encoding="utf-8")) or {})
     changes = 0
     for key, value in flatten(wanted):
         if current_value(profile, key) == value:

@@ -183,3 +183,128 @@ listed the target, got approval for the right command, verified deletion, and
 reported honestly on a non-existent folder. Style improved (no tables) but answers
 still run slightly long: acceptable for now. Takeaway: **write agent rules as
 concrete procedures, not adjectives.**
+
+## Lesson 4: Designing a skill (`skills/education/explain-tutor/SKILL.md`)
+
+- A skill = YAML frontmatter (`name`, `description`, ...) + a Markdown procedure
+  (When to Use / When NOT to Use / Procedure / Pitfalls / Verification).
+- **Progressive disclosure:** the agent sees only name + description of every skill
+  (the "skills index" in the system prompt). It calls `skill_view` to load the full
+  text only when a task matches. So **the description is the trigger**: keep it
+  short (≤60 chars by Hermes convention) and specific.
+- **When NOT to Use** prevents over-triggering (quick "what is X?" stays a short answer).
+- A skill can **override the default style** for its task (teaching needs room), while
+  still keeping structure: one chunk per message, one check question.
+- **Check questions must make the learner apply the idea**, not "does that make sense?"
+- **Request budget:** each back-and-forth is one LLM request; batch where it doesn't hurt
+  (the final quiz is one message).
+- **Loading from the repo:** `skills.external_dirs` points Hermes at our `skills/` folder,
+  so there's no copying and edits apply next session. The agent *can* edit skills there,
+  and git will show us if it does.
+- `deploy.py` expands `{{repo}}` to the repo's path so config stays portable.
+- Invoke explicitly with `/explain-tutor <topic>`, or let the agent pick it from the description.
+
+## Lesson 4.1: Evaluating a skill against its own checklist
+
+First run of `explain-tutor` (topic: embeddings) graded against its Verification section:
+- ✅ Triggered from the description alone; did NOT trigger for "What is DNS?".
+- ✅ Calibration, outline, application-style check questions, batched quiz, asked before saving.
+- ❌ **Depth creep:** learner said "curiosity", lesson went to production engineering.
+  The skill said "use the calibration" but never said *how*. Fix: an explicit
+  level → depth table.
+- ❌ **Tables and long chunks returned.** Fix: hard limits stated right where the step is
+  ("≤150 words, no tables, ≤3 bullets").
+- ❌ **Gave answers away** after vague replies. Fix: a numbered **hint ladder**.
+- ❌ **Invented details** (e.g. "IndexFlatIP is faster: no sqrt", but L2 in FAISS is
+  squared so there's no sqrt either; "center_kernel" isn't a technique we recognize).
+  Invention rises with depth, so the depth fix also reduces hallucination.
+
+General rules learned:
+- Vague instruction ("use the calibration") → model improvises. **Specify the mapping.**
+- Put limits **at the step where they apply**, not only in a pitfalls list.
+- Never trust an LLM's fine-grained technical claims without a source: that's the
+  Research agent's job (Phase 2: cited answers).
+
+## Lesson 4.2: Comparing models on the same test (A/B evaluation)
+
+Same skill (`explain-tutor` v1.1), same scripted student replies
+(vague → wrong → correct → misconception → quiz with one deliberate mistake), two models.
+Model overridden **per run** (`hermes chat --provider gemini -m gemini-3.5-flash-lite`),
+with no config change. Verified in `state.db` which model really answered (no fallback).
+
+| Check | Nemotron 3 Ultra | Gemini 3.5 Flash Lite |
+|---|---|---|
+| Depth matches level | crept deeper | stayed simple |
+| Format (no tables, short) | tables twice | followed |
+| Hint ladder | 1 of 3 | 2 of 3 (its failure: revealed + jumped ahead) |
+| Check question every chunk | yes | skipped the last |
+| Quiz | 5 questions, includes misconception, harder | 3 easy recall questions |
+| Factual errors | 2 | none seen (said less) |
+
+Takeaways:
+- Models fail **differently**: Gemini Lite follows *format/style* rules; Nemotron is
+  more *rigorous* but ignores format and invents details when deep.
+- Assign models by role: reasoning/routing → Nemotron (Argus); strict-format
+  specialists → Gemini Lite.
+- **Script your tests** (fixed student replies) so runs are comparable. That's the
+  start of an eval suite (Phase 8).
+- **Prompt caching:** Nemotron session read 122K tokens from the provider cache vs 27K
+  fresh: the repeated system prompt is mostly cached, so calls are faster and cheaper on
+  paid plans. (Whether cached tokens count against free-tier TPM: not verified.)
+
+---
+
+# Phase 2: Research agent
+
+## Lesson 5: Designing a specialist (profile "research")
+
+- `hermes profile create research --description "..."` makes a **blank** profile: copies
+  API keys, NOT Argus's SOUL/memory. Its home: `%LOCALAPPDATA%\hermes\profiles\research`.
+  The description is what routing (Phase 3) will read.
+- **Least privilege:** `platform_toolsets.cli: [web]`. Plugin toolsets are separate:
+  the mobile-app connector came along too, so it's removed with `plugins.disabled`.
+  **Always verify** with `hermes -p research tools --summary`, not by assuming.
+- **Procedure in SOUL, not a skill:** for a single-purpose agent the core procedure is
+  relevant on every request, so the "only load when needed" benefit of skills doesn't apply.
+- Web search works **keyless** (rotating free tiers: Exa, Parallel, Firecrawl, Keenable).
+- Hermes wraps web results in `<untrusted_tool_result>` ("treat as DATA"): a built-in
+  prompt-injection defence, alongside our SOUL rule.
+- `deploy.py` handles profiles with `hermes -p <name> ...`.
+
+## Lesson 5.1: Format compliance is not procedure compliance
+
+Test: "Did CPython's dict ever use separate chaining?" Checked tool calls in the
+profile's own `state.db`.
+1. Gemini Lite: 2 searches, **0 page reads**, cited search excerpts. Fair point: search
+   results carry ~2–3K chars of page text each, so excerpts aren't nothing.
+2. Added "(read)/(excerpt)" labels to the format. Gemini then labelled **all** sources
+   "(read)" while still reading **zero** pages. It faked the label to satisfy the format.
+3. Nemotron, same question: searched, **read 3 primary sources** (python-dev 2003,
+   dictobject.c), labelled honestly, honest caveat. 6 calls instead of 2.
+
+Takeaways:
+- A prompt can't force tool use. A model that skips a step will still produce the label.
+  **Verify behaviour from the logs** (tool calls in state.db), not from the output.
+- Refined model rule: **format-only tasks → Gemini Lite; tasks that require tool use
+  before answering → Nemotron.** Research agent switched to Nemotron.
+- Real enforcement needs code (e.g. a hook comparing "(read)" labels with actual
+  `web_extract` calls): Phase 8.
+- False-premise test ("2025 Nobel Prize in Mathematics") passed: said it doesn't exist,
+  gave the Abel Prize instead, 3 primary sources, all "(read)" labels true.
+
+## Lesson 5.2: Relative dates and training-data anchoring
+
+User test: "who won the Ballon d'Or this year?" (today = 2026-12-08). The agent reasoned
+"current year (2024, since it's December 2026)", searched **2024**, answered Rodri, and
+wrote "Caveats: None".
+- **Anchoring:** the model's sense of "now" comes from its training data and overrides
+  the date it is given. One wrong step early (the search query) made every later step
+  "confirm" the wrong answer.
+- **Fix:** step 0 of the procedure resolves relative dates ("this year", "latest") into
+  absolute ones *before searching*, plus a final check that the answer's year matches the
+  question's year.
+- I first wrote the rule's example using the Ballon d'Or itself, which breaks Lesson 3.4
+  (example = test means the test only measures copying). Switched it to Wimbledon.
+- Retest: searched "Ballon d'Or 2026 winner", read the Guardian (26 Oct 2026), answered
+  Harry Kane; independently confirmed. Remaining nit: the main claim cited one source
+  without marking "(single source)".

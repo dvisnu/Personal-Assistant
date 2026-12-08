@@ -28,6 +28,12 @@ fallback_providers:
 approvals:
   mode: manual
 
+# Load our own skills straight from this repo (no copying; edits apply next session).
+# {{repo}} is replaced with this repo's path by scripts/deploy.py.
+skills:
+  external_dirs:
+    - "{{repo}}/skills"
+
 # Our custom look (agents/orchestrator/skin.yaml → skins/argus.yaml)
 display:
   skin: argus
