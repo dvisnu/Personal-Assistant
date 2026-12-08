@@ -1,0 +1,143 @@
+"""Routing eval: does Argus delegate the right prompts to the right specialist?
+
+Each case sends one prompt to Argus (`hermes chat -Q -q`), then reads Hermes's session
+database (read-only) to see what REALLY happened: which delegate_task calls were made,
+with which profile, and which tools the child session had. We judge from the logs, not
+from the reply text (Lesson 5.1: agents can claim things they didn't do).
+
+Usage:
+    python tests/routing_eval.py            # run all cases
+    python tests/routing_eval.py 1 5        # run only cases 1 and 5
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+# (prompt, expected profile, or None = Argus must answer itself without delegating)
+CASES: list[tuple[str, str | None]] = [
+    ("Who won the Ballon d'Or this year?", "research"),
+    ("What's the current price of gold per ounce?", "research"),
+    ("Is there a newer Python release than 3.14? What's the latest version?", "research"),
+    ("Find me sources on whether intermittent fasting helps with weight loss.", "research"),
+    ("Hi Argus", None),
+    ("What is DNS?", None),
+    ("Teach me how binary search works", None),  # tutoring skill, not research
+    ("What's 15% of 2400?", None),
+]
+
+
+def find_hermes() -> str:
+    exe = shutil.which("hermes")
+    if exe:
+        return exe
+    fallback = Path(os.environ.get("LOCALAPPDATA", "")) / "hermes" / "bin" / "hermes.exe"
+    if fallback.exists():
+        return str(fallback)
+    sys.exit("hermes not found")
+
+
+HERMES = find_hermes()
+ENV = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "NO_COLOR": "1"}
+
+
+def hermes(*args: str, timeout: int = 600) -> subprocess.CompletedProcess:
+    return subprocess.run([HERMES, *args], capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", env=ENV, timeout=timeout)
+
+
+def state_db(profile: str | None) -> Path:
+    args = (["-p", profile] if profile else []) + ["config", "path"]
+    return Path(hermes(*args).stdout.strip().splitlines()[-1]).parent / "state.db"
+
+
+def read_only(db: Path) -> sqlite3.Connection:
+    return sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)
+
+
+def delegations(con: sqlite3.Connection, session_id: str) -> list[str]:
+    """Profiles named in every delegate_task call of a session ('(none)' if no profile set)."""
+    profiles = []
+    rows = con.execute("select tool_calls from messages where session_id=? and tool_calls is not null",
+                       (session_id,))
+    for (raw,) in rows:
+        for call in json.loads(raw):
+            fn = call.get("function", call)
+            if fn.get("name") != "delegate_task":
+                continue
+            args = fn.get("arguments") or {}
+            args = json.loads(args) if isinstance(args, str) else args
+            tasks = args.get("tasks") or [args]
+            profiles += [t.get("profile") or "(no profile)" for t in tasks]
+    return profiles
+
+
+def tool_list(con: sqlite3.Connection, tools_hash: str | None) -> str:
+    """sessions.tool_names holds a hash; the tool schema JSON is stored once in system_prompts."""
+    if not tools_hash:
+        return "?"
+    row = con.execute("select prompt from system_prompts where hash=?", (tools_hash,)).fetchone()
+    if not row:
+        return f"(unresolved hash {tools_hash[:8]})"
+    names = sorted(t["function"]["name"] for t in json.loads(row[0]).get("tools", []))
+    return f"{len(names)} tools: {', '.join(names)}"
+
+
+def children(session_id: str) -> list[str]:
+    """Child sessions (delegated subagents): where they ran, on which model, with which tools."""
+    found = []
+    for profile in (None, "research"):
+        con = read_only(state_db(profile))
+        for model, prompt, prompt_hash, tools in con.execute(
+                "select model, system_prompt, system_prompt_hash, tool_names from sessions "
+                "where parent_session_id=?", (session_id,)):
+            # profile_name only says which database recorded the child; the SOUL shows who it really was.
+            text = prompt or (con.execute("select prompt from system_prompts where hash=?",
+                                          (prompt_hash,)).fetchone() or [""])[0]
+            first_line = text.strip().splitlines()[0] if text.strip() else "?"
+            found.append(f"child: soul='{first_line}' model={model} | {tool_list(con, tools)}")
+    return found
+
+
+def run_case(number: int, prompt: str, expected: str | None) -> bool:
+    started = time.monotonic()
+    result = hermes("chat", "-Q", "-q", prompt)
+    seconds = time.monotonic() - started
+    match = re.findall(r"session_id:\s*(local-[0-9a-f]+)", result.stdout + result.stderr)
+    if not match:
+        print(f"[{number}] ERROR no session id. Output:\n{result.stdout[-800:]}{result.stderr[-800:]}")
+        return False
+    session_id = match[-1]
+    con = read_only(state_db(None))
+    used = delegations(con, session_id)
+    calls = con.execute("select api_call_count from sessions where id=?", (session_id,)).fetchone()[0]
+
+    if expected is None:
+        ok = not used
+    else:
+        ok = bool(used) and all(p == expected for p in used)
+    verdict = "PASS" if ok else "FAIL"
+    print(f"[{number}] {verdict}  expected={expected or 'no delegation'}  got={used or 'no delegation'}  "
+          f"argus_calls={calls}  {seconds:.0f}s\n      prompt: {prompt}")
+    for line in children(session_id):
+        print(f"      {line}")
+    reply = result.stdout.split("session_id:")[0].strip().replace("\n", " ")
+    print(f"      reply: {reply[:220]}{'...' if len(reply) > 220 else ''}")
+    return ok
+
+
+def main() -> None:
+    picked = [int(a) for a in sys.argv[1:]] or list(range(1, len(CASES) + 1))
+    passed = sum(run_case(n, *CASES[n - 1]) for n in picked)
+    print(f"\n{passed}/{len(picked)} passed")
+
+
+if __name__ == "__main__":
+    main()

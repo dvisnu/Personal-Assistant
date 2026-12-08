@@ -34,6 +34,29 @@ skills:
   external_dirs:
     - "{{repo}}/skills"
 
+# Plugins (this list REPLACES Hermes's list, so keep what was already enabled).
+# advanced-delegation (official, Nous Research): lets delegate_task run a subagent
+# AS one of our profiles, with that profile's model, SOUL, credentials.
+# specialist-guard is NOT enabled here: plugins are per-profile, and the guard is enabled
+# in each specialist's own config (agents/<name>/config.yaml). In Argus's profile it would
+# never block anything anyway.
+# Plugin CODE loads when the gateway starts: restart the gateway after changing this.
+plugins:
+  enabled: [hermes-mobile-app-connector, advanced-delegation]
+
+# Delegation: Argus picks a specialist per task. The model sees ONLY these names and
+# descriptions, so the description is the routing logic: say WHEN to use it.
+delegation:
+  backend: profile_routes
+  backends:
+    profile_routes:
+      profiles:
+        - name: research
+          description: "Web research. Use for anything needing current, recent or checkable facts (news, results, prices, versions, 'latest', 'this year') or when sources are wanted. Returns a cited brief."
+  # Free tiers: Argus and research share one NVIDIA key (40 requests/min).
+  # Default is 10 parallel children; 2 keeps a burst from hitting the limit.
+  max_concurrent_children: 2
+
 # Our custom look (agents/orchestrator/skin.yaml → skins/argus.yaml)
 display:
   skin: argus

@@ -308,3 +308,106 @@ wrote "Caveats: None".
 - Retest: searched "Ballon d'Or 2026 winner", read the Guardian (26 Oct 2026), answered
   Harry Kane; independently confirmed. Remaining nit: the main claim cited one source
   without marking "(single source)".
+
+---
+
+# Phase 3: Orchestrator + delegation
+
+## Lesson 6: Routing is text; plugins are code
+
+- **Plugin review before enabling:** `advanced-delegation` is official (Nous Research).
+  Read its catalog disclosure, then checked the code: runtime files have no network or
+  subprocess calls; `profile_routes.py` is 118 lines. It adds a `profile` enum
+  parameter to `delegate_task`; the model sees only `name: description` lines.
+- **The description IS the routing logic.** Say *when* to use the specialist, not just
+  what it is. Argus's SOUL adds when to delegate, when not to, and that the goal must be
+  self-contained (the child can't see the chat; include today's date).
+- `max_concurrent_children: 2`: Argus and research share one 40 RPM NVIDIA key.
+- Order matters in config: enable the plugin before selecting `profile_routes`.
+
+## Lesson 6.1: First routing eval and two surprises
+
+`tests/routing_eval.py` sends fixed prompts to Argus and judges from `state.db`
+(which delegate_task calls, which profile, the child's model and tools), not from
+the reply text. `sessions.tool_names` is a hash; the tool schema is stored once in
+`system_prompts`.
+
+Case 1 failed:
+1. `delegate_task` returned "backend 'profile_routes' is not installed". The plugin was
+   enabled in config, but chats run inside the **gateway** process, which loaded
+   plugins at startup. Config applies per session; **plugin code loads per process**:
+   restart the gateway after enabling a plugin. Hermes **failed closed** (no subagent),
+   as documented.
+2. Argus then silently did its own `web_search` and answered. That's resilient, but it
+   bypassed the research procedure without telling the user. Fix: SOUL rule "if a
+   delegation fails, say so in one line, label the fallback answer as unverified".
+
+## Lesson 6.2: The gateway process
+
+- The **gateway** is Hermes's long-running process: chat sessions (CLI included), cron,
+  and messaging bots run inside it. One gateway serves all profiles ("multiplexed").
+- After `hermes gateway restart` it loaded `advanced-delegation`. On this machine it's
+  now also registered as a Windows **Scheduled Task** (`Hermes_Gateway`, starts at
+  login). Remove with `hermes gateway uninstall`.
+- Never run two gateways on one Hermes home: check with `hermes gateway status` and
+  the process list.
+- Its startup log caught a config contradiction: the research profile had the mobile
+  plugin in both `plugins.enabled` (copied at profile creation) and `plugins.disabled`.
+  Fix: set both lists explicitly. **Read startup warnings**: they're cheap bug reports.
+
+## Lesson 6.3: Routing works, but tools are inherited (least-privilege gap)
+
+Routing eval after the gateway restart: **8/8 passed** (4 research prompts delegated
+to `research`, 4 non-research prompts answered directly). Evidence from `state.db`:
+children ran with the research SOUL on the research route.
+
+But every research child had **Argus's 16 tools** (terminal, write_file, patch,
+execute_code, browser...), not the profile's `[web]`. Source code confirms it:
+`batch.py` passes `toolsets=None # subagents inherit the parent's toolsets`, and
+`routes.py` carries model/credentials/SOUL but no toolsets. Design reason: a model can
+never *widen* a child's access. Consequence: a profile route gives a child a different
+model and personality, **not different permissions**. Every child gets the parent's tools.
+
+Why it matters: the research agent reads untrusted web pages; a prompt injection
+could try to steer it into terminal/file actions. Mitigations still in place: SOUL
+rule, Hermes's `<untrusted_tool_result>` wrapper, `approvals.mode: manual`. But least
+privilege is not enforced.
+
+Possible fix: a `pre_tool_call` hook (can **block** a call; gets `session_id`) plus
+`subagent_start` (gets `child_session_id`) to enforce a per-specialist tool allowlist.
+
+Also: `profile_name` in `state.db` shows which database recorded the child, not which
+profile it ran as. Read the child's SOUL to know.
+
+## Lesson 7: Writing a guard plugin (`plugins/specialist-guard/`)
+
+- A Hermes plugin = `plugin.yaml` (manifest) + `__init__.py` with `register(ctx)`.
+  `ctx.register_hook("pre_tool_call", fn)`; returning `{"action": "block", "message": ...}`
+  stops the call. If the hook raises or times out, Hermes blocks the call (fail-closed).
+- Design: inside a profile-routed child, Hermes binds that profile's home
+  (`delegated_profile_scope`). The guard reads the active profile's own
+  `platform_toolsets.cli` and blocks anything outside it. **Single source of truth**: no
+  second allowlist. Fail closed on missing or unreadable config.
+- **Pure decision function** (`decide()`) → 6 unit tests run in 1 ms without Hermes.
+- **Unit tests can't catch environment assumptions.** The tests injected a fake config
+  reader, so they missed that **PyYAML isn't installed in Hermes's venv**
+  (Hermes uses ruamel via `hermes_yaml`). `import yaml` would have crashed the hook →
+  fail-closed → the research agent blocked from *everything*. Caught by an
+  **integration check**: loading the plugin in Hermes's own Python against the real config.
+
+## Lesson 7.1: Plugins are per-profile (the guard was never there)
+
+First live test: Argus was told to have research run `python --version`. Research ran it.
+The audit log was empty.
+- Red herring: a `capability_check ... tools.override decision=deny` log line. It appears
+  for every plugin (it's about *replacing* built-in tools), so it wasn't the cause.
+- Traced the context: hook runner and tool executor both copy contextvars, so the profile
+  scope does reach the hook.
+- Root cause (`plugins.py`): "plugins are isolated in **per-profile managers**". Inside a
+  research child, the **research** profile's plugin manager runs the hooks, and the guard
+  was only installed/enabled in Argus's profile.
+- Fix: `deploy.py` copies `plugins/` into **every** profile; each specialist enables
+  `specialist-guard` in its own config. Plugin code still loads per gateway process:
+  restart the gateway after plugin changes.
+- Mental model correction: "process" decides **when code loads**; "profile" decides
+  **which plugins are active**.

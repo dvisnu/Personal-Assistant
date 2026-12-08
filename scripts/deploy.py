@@ -7,6 +7,7 @@ This repo is the source of truth. Each folder in agents/ is one agent:
 For each agent (files are copied first, then config is applied):
     SOUL.md     -> <profile home>/SOUL.md              (old version backed up first)
     skin.yaml   -> <profile home>/skins/<name>.yaml    (CLI look: name, labels)
+    plugins/*   -> <profile home>/plugins/*            (every profile: plugins are per-profile)
     config.yaml -> applied key by key with `hermes config set` (only keys that differ)
 
 Usage:
@@ -143,6 +144,19 @@ def deploy_file(home: Path, source: Path, relative_target: str, dry_run: bool) -
     return 1
 
 
+def plugin_targets() -> list[tuple[Path, str]]:
+    """Our own plugins (repo plugins/<name>/) -> <profile home>/plugins/<name>/ for EVERY profile.
+    A multiplexed gateway keeps one plugin manager per profile: inside a research child only the
+    research profile's plugins run, so each profile needs its own copy (enabled in its config)."""
+    targets = []
+    plugins_dir = REPO / "plugins"
+    if plugins_dir.is_dir():
+        for source in sorted(plugins_dir.rglob("*")):
+            if source.is_file() and "__pycache__" not in source.parts:
+                targets.append((source, "plugins/" + source.relative_to(plugins_dir).as_posix()))
+    return targets
+
+
 def file_targets(folder: Path) -> list[tuple[Path, str]]:
     """Which files in an agent folder get copied, and where to (relative to the profile home)."""
     targets = []
@@ -173,8 +187,10 @@ def main() -> None:
         if home is None:
             print(f"    skipped: profile not found. Create it with: hermes profile create {name}")
             continue
-        # Files first: config may point at them (e.g. display.skin needs the skin file).
-        for source, relative_target in file_targets(folder):
+        # Files first: config may point at them (e.g. display.skin needs the skin file,
+        # plugins.enabled needs the plugin folder).
+        targets = file_targets(folder) + plugin_targets()
+        for source, relative_target in targets:
             total += deploy_file(home, source, relative_target, args.dry_run)
         if (folder / "config.yaml").exists():
             total += deploy_config(profile, folder / "config.yaml", args.dry_run)

@@ -29,9 +29,17 @@ platform_toolsets:
   cli: [web]
 
 # Plugin toolsets aren't controlled by platform_toolsets: the mobile-app connector
-# (enabled by default at install) would add phone-control tools. Deny-list always wins.
+# (copied from the default profile at creation) would add phone-control tools.
+# Set BOTH lists: having it in enabled AND disabled makes the gateway warn.
+# specialist-guard: when Argus delegates here, the child inherits ARGUS's tools; the guard
+# blocks every tool not in platform_toolsets.cli above. Plugins are per-profile, so it must
+# be enabled in THIS profile (a copy is deployed into this profile's plugins/ folder).
 plugins:
+  enabled: [specialist-guard]
   disabled: [hermes-mobile-app-connector]
 
 approvals:
   mode: manual
+
+display:
+  skin: research

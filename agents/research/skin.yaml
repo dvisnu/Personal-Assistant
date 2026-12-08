@@ -1,0 +1,8 @@
+# CLI look for the research agent (shown when chatting with it directly: hermes -p research).
+name: research
+description: Research specialist
+
+branding:
+  agent_name: "Research"
+  welcome: "Research agent ready. Ask a question; answers come with sources."
+  response_label: " ◇ Research "

@@ -1,0 +1,16 @@
+name: specialist-guard
+label: Specialist Guard
+kind: standalone
+version: 0.1.0
+author: Visnu
+description: >
+  Least privilege for delegated specialists. Hermes subagents inherit the
+  parent's toolsets even when a profile route runs them as another profile.
+  This plugin blocks any tool call made inside a non-launch profile unless the
+  tool belongs to that profile's own platform_toolsets.cli. Fail-closed: a
+  profile with no declared toolsets, or an unreadable config, gets no tools.
+  Calls in the gateway's own (launch) profile are never touched. Writes an
+  audit line per specialist tool call to logs/specialist-guard.jsonl.
+requires_hermes: ">=0.23.0"
+provides_tools: []
+provides_hooks: [pre_tool_call]
