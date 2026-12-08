@@ -1,0 +1,19 @@
+# --- Secrets: API keys must NEVER be committed ---
+.env
+.env.*
+*.key
+auth.json
+
+# --- User files: the File agent's sandbox. Keep the folder, not its contents ---
+storage/*
+!storage/.gitkeep
+
+# --- Python ---
+__pycache__/
+*.pyc
+.venv/
+
+# --- OS / editor noise ---
+Thumbs.db
+.DS_Store
+.vscode/
