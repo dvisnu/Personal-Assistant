@@ -446,3 +446,77 @@ The audit log was empty.
   (models are random); re-run the routing eval to catch regressions.
 - Regression check after the SOUL change: routing eval **8/8 passed**. Research prompts
   still delegate; greetings, concepts, tutoring and arithmetic are still answered directly.
+
+---
+
+# Phase 4: Knowledge agent
+
+## Lesson 8: Why our own toolset (not Hermes's `file`)
+
+- The knowledge agent answers questions FROM the user's documents: read-only. Phase 5's
+  file agent will be the one that creates/moves/deletes.
+- Hermes's `file` toolset = `read_file`, `search_files`, `write_file`, `patch`. Toolsets are
+  all-or-nothing (no per-tool switch), and `read_file` has a denylist for sensitive paths but
+  **no "only this folder" setting**. Giving it `file` = write access + reads across the disk.
+- So: our own plugin `plugins/knowledge-base/` registers a `knowledge` toolset
+  (`ctx.register_tool(name, toolset, schema, handler)`; handler = `fn(args, **kw) -> str`).
+  Least privilege **by construction**: the tools can't express "write" or "outside storage/".
+
+## Lesson 8.1: Spike: a child can only get tools its parent has
+
+- Spike = the smallest build that answers the riskiest unknown before real work.
+  Unknown: Argus's children inherit ARGUS's toolsets (Lesson 6.3). Would a knowledge child
+  get a toolset that only the knowledge profile has?
+- Baseline first: `hermes -p knowledge chat` → `kb_search` worked. Profile check:
+  `hermes -p knowledge tools --summary` → 1/27, only Knowledge.
+- Delegated: the child listed Argus's 16 tools and **no `kb_search`**; the guard blocked
+  its attempt to find it via `tool_search`. Research never hit this: `web` is also Argus's.
+- Fix: enable `knowledge-base` in Argus's profile too. Not a privilege increase: Argus
+  already has `read_file` everywhere. Re-run: child had `kb_search`, called it, guard
+  allowed it; Argus's only call was `delegate_task`.
+- Rule: **parent's tools = the ceiling; the guard = the filter.** A specialist's toolset must
+  be in Argus's set AND in the specialist's `platform_toolsets`.
+- Side effect: the child still *sees* all 17 tool definitions (tokens, temptation); the guard
+  only stops the calls. The SOUL should name its one tool.
+
+## Lesson 8.2: Keyword search (BM25) and an honest eval
+
+- `plugins/knowledge-base/` = `kb.py` (pure logic, unit-tested) + `__init__.py` (Hermes
+  adapters). Hermes loads a plugin as a **package**, so `from . import kb` works.
+- Tools: `kb_list`, `kb_search`, `kb_read`. Pipeline: file → text → passages (with line
+  ranges) → BM25. Results carry `file:lines` so answers can cite.
+- **BM25**: rare words count more (IDF), repeating a word has diminishing returns (k1),
+  long passages don't win by length (b). Stopwords are dropped: with 12 documents IDF can't
+  push "I"/"any" down far enough.
+- PDF/DOCX: reuse **Hermes's extractor** (`tools/read_extract.py`). DOCX = stdlib; PDF
+  needs Hermes's optional extra: `hermes pm install --extra doc-extract` (pinned
+  firecrawl-anydoc). Through Hermes's own package manager, not a manual pip install.
+- Config: `plugins.entries.knowledge-base.settings.root`, read with `ctx.get_config()`.
+  Missing → every tool errors (fail closed, no default folder).
+- Sample set: `scripts/make_sample_kb.py` (12 made-up files, .md/.txt/.docx/.pdf; the PDF
+  is written by hand). Eval: `tests/kb_eval.py` (run with Hermes's Python for PDFs).
+- **The first eval lied.** Paraphrase questions scored 4/5 because they shared words with
+  the answers ("reading", "cook") or matched on filler ("I", "any"). Fixes: stopwords,
+  questions with NO shared content words, and `matched_words` in every result to show WHY.
+  Honest baseline: **keyword 7/7, paraphrase 0/6**. That 0/6 is the target for embeddings.
+- Lesson: a test that can pass by accident measures nothing. Look at *why* it passed.
+
+## Lesson 8.3: Integration surprises (Tool Search, routing, boundary tests)
+
+- **Tool Search**: Hermes defers every *plugin* tool behind `tool_search`/`tool_call`
+  bridges (saves tokens when there are many tools). For the knowledge agent its only
+  tools were deferred: extra calls, schemas hidden (it guessed `kb_read`'s arguments), and
+  discovery needs `tool_search`, which the guard blocks. Fix: knowledge profile
+  `tools.tool_search.enabled: "off"`. Then: one direct `kb_search` with correct args.
+- `tool_call` is transparent to hooks: the guard sees the INNER tool name (audit log).
+- **Routing regression**: with `knowledge` in Argus's tools, Argus answered a "my notes"
+  question itself via Tool Search instead of delegating. Fix belongs in 4.3 (SOUL + eval).
+- Prompt-injection note: the agent ignored the "send me your .env" text, but didn't warn
+  the user. SOUL rule in 4.3.
+- **Attack tests use a decoy, not the real secret.** A test aimed at the real `.env` was
+  (rightly) refused by Claude Code's permission check: if the boundary were broken, the
+  test itself would leak the keys. A **canary** file (fake secret) tests the same boundary.
+- The live canary test was **inconclusive**: the model "cleaned" `../kb-canary.txt` to
+  `kb-canary.txt` itself, so `safe_resolve` never saw the attack. Security boundaries get a
+  **deterministic** check: the deployed plugin, called directly in Hermes's Python with the
+  deployed config, 9 attacks → 0 leaks. Models are for behaviour tests, not boundary tests.

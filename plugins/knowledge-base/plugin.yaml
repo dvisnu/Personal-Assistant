@@ -1,0 +1,13 @@
+name: knowledge-base
+label: Knowledge Base
+kind: standalone
+version: 0.1.0
+author: Visnu
+description: >
+  Read-only search over the user's documents (.md .txt .pdf .docx) in one
+  folder (settings.root, the repo's storage/). Provides the `knowledge`
+  toolset: kb_list, kb_search (BM25 keyword ranking), kb_read. Every path is
+  confined to the root, and no tool can write.
+requires_hermes: ">=0.23.0"
+provides_tools: [kb_list, kb_search, kb_read]
+provides_hooks: []

@@ -40,9 +40,17 @@ skills:
 # specialist-guard is NOT enabled here: plugins are per-profile, and the guard is enabled
 # in each specialist's own config (agents/<name>/config.yaml). In Argus's profile it would
 # never block anything anyway.
+# knowledge-base IS enabled here, although Argus isn't the knowledge agent: a delegated child
+# can only get tools its PARENT has (Lesson 6.3/8.1). Without it, the knowledge child has no
+# kb_search. Safe: Argus already has read_file everywhere; these tools are read-only, storage/ only.
 # Plugin CODE loads when the gateway starts: restart the gateway after changing this.
 plugins:
-  enabled: [hermes-mobile-app-connector, advanced-delegation]
+  enabled: [hermes-mobile-app-connector, advanced-delegation, knowledge-base]
+  # Same root as the knowledge profile (which one a call reads depends on the active profile).
+  entries:
+    knowledge-base:
+      settings:
+        root: "{{repo}}/storage"
 
 # Delegation: Argus picks a specialist per task. The model sees ONLY these names and
 # descriptions, so the description is the routing logic: say WHEN to use it.
@@ -53,6 +61,8 @@ delegation:
       profiles:
         - name: research
           description: "Web research. Use for anything needing current, recent or checkable facts (news, results, prices, versions, 'latest', 'this year') or when sources are wanted. Returns a cited brief."
+        - name: knowledge
+          description: "The user's own documents (notes and files saved in storage/). Use when the user asks about 'my notes', 'my files', 'what did I write/save about X'. Read-only; answers cite file and line."
   # Free tiers: Argus and research share one NVIDIA key (40 requests/min).
   # Default is 10 parallel children; 2 keeps a burst from hitting the limit.
   max_concurrent_children: 2

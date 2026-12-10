@@ -31,7 +31,12 @@ script copies them into the Hermes home folder (`%LOCALAPPDATA%\hermes`).
 | `agents/orchestrator/` | **Argus**, the main agent (= Hermes's default profile): `SOUL.md` + `config.yaml` |
 | `agents/<name>/` | One folder per specialist (= a Hermes profile of the same name) |
 | `agents/research/` | **Research agent**: web-only tools, cited briefs. Try it: `hermes -p research chat` |
-| `scripts/deploy.py` | Applies `agents/` to Hermes. Run with `--dry-run` first |
+| `agents/knowledge/` | **Knowledge agent** (in progress): answers from your documents in `storage/`, read-only |
+| `plugins/specialist-guard/` | Blocks any tool a delegated specialist isn't configured for |
+| `plugins/knowledge-base/` | `kb_list` / `kb_search` / `kb_read`: read-only, confined to `storage/` |
+| `scripts/deploy.py` | Applies `agents/` and `plugins/` to Hermes. Run with `--dry-run` first |
+| `scripts/make_sample_kb.py` | Writes made-up test documents into `storage/samples/` |
+| `tests/` | Unit tests (`python -m unittest discover tests`), routing eval, retrieval eval |
 | `skills/` | Our custom Hermes skills (`SKILL.md` files) |
 | `.env.example` | Which API keys are needed (real values live only in Hermes's `.env`) |
 | `storage/` | The File agent's sandbox: user files live here (not committed to git) |

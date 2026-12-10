@@ -1,0 +1,37 @@
+# Knowledge agent = Hermes profile "knowledge" (%LOCALAPPDATA%\hermes\profiles\knowledge).
+# Created with: hermes profile create knowledge --description "Answers questions from the user's own documents in storage/, citing file and line."
+# Applied by: python scripts/deploy.py knowledge
+#
+# Phase 4.1 spike: only tools and plugins. SOUL, model choice and skin come in 4.3.
+
+model:
+  provider: nvidia
+  default: nvidia/nemotron-3-ultra-550b-a55b
+  base_url: https://integrate.api.nvidia.com/v1
+
+# Least privilege: ONLY our read-only knowledge toolset (plugins/knowledge-base).
+# Not Hermes's `file` toolset: it includes write_file/patch and reads anywhere on disk.
+platform_toolsets:
+  cli: [knowledge]
+
+# Hermes defers every PLUGIN tool behind tool_search/tool_describe/tool_call ("Tool Search").
+# Here the plugin tools are the ONLY tools: deferral just costs extra calls, hides the schemas
+# (the model guessed kb_read's arguments) and needs tool_search, which the guard blocks.
+# "off" = send our 3 tool schemas to the model directly (Lesson 8.3).
+tools:
+  tool_search:
+    enabled: "off"
+
+# knowledge-base provides the tools; specialist-guard blocks everything else when Argus
+# delegates here (children inherit Argus's tools). Both lists set explicitly (Lesson 6.2).
+plugins:
+  enabled: [specialist-guard, knowledge-base]
+  disabled: [hermes-mobile-app-connector]
+  # The ONE folder the knowledge tools can see. No value = tools refuse (fail closed).
+  entries:
+    knowledge-base:
+      settings:
+        root: "{{repo}}/storage"
+
+approvals:
+  mode: manual
