@@ -411,3 +411,38 @@ The audit log was empty.
   restart the gateway after plugin changes.
 - Mental model correction: "process" decides **when code loads**; "profile" decides
   **which plugins are active**.
+
+## Lesson 7.2: Verifying the guard live (and checking the test ran the code)
+
+- Before testing, check the deploy and the process: `deploy.py --dry-run` showed 0 changes,
+  and the gateway (PID start 18:55 today) started after the plugin was copied (Dec 8), so
+  no restart was needed. The audit log already held two `allowed: true` lines from a research
+  child: the guard was wired in, but only the **allow** path had been seen live.
+- Test 1 ("delegate to research: run `python --version`, don't run it yourself") printed
+  the Python version, which looked like a guard failure. Evidence said otherwise: no child
+  session, no audit line. Argus decided research "only has web tools", **didn't delegate**,
+  and ran `terminal` itself despite "don't". The guard never ran. **Inconclusive, not a pass
+  or a fail.** Rule: before reading a result, prove the code path you're testing executed.
+- Test 2 named the exact `delegate_task` call. Result, from three independent sources:
+  audit line `research / terminal / allowed: false`, a child session under the test
+  session, and the child's tool result = the guard's block message. **Least privilege is
+  now enforced live.** Argus's own tool calls: only `delegate_task`.
+
+## Lesson 7.3: SOUL rules: general vs. specific
+
+- Finding from test 1: Argus overrode an explicit user limit ("don't run it yourself").
+  As the launch profile it is not restricted by the guard, and `python --version` isn't
+  "dangerous", so manual approvals didn't stop it either.
+- Fix attempt 1: a general Honesty rule ("the user's limits are binding"). Re-test: same
+  override. Was the rule even loaded? `sessions.system_prompt` is empty in this database
+  (my first check, "rule not in prompt", proved nothing), but `system_prompt_hash` changed
+  after the deploy, so the new SOUL did load. **The general rule lost to the model's
+  helpfulness in the specific situation.**
+- Fix attempt 2: a specific rule in the Specialists section, where the decision is made,
+  plus an example using a *different* command (`dir`) so a pass means generalisation, not
+  copying. Re-test ×2: both runs asked "Should I run it myself?" with zero tool calls.
+- Takeaways: put a rule where the model makes the decision; show an example of the
+  situation; test examples with different inputs than the eval; run more than once
+  (models are random); re-run the routing eval to catch regressions.
+- Regression check after the SOUL change: routing eval **8/8 passed**. Research prompts
+  still delegate; greetings, concepts, tutoring and arithmetic are still answered directly.
