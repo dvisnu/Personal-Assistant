@@ -1,18 +1,23 @@
 """Pure logic for the knowledge-base plugin. No Hermes imports: unit-testable on its own.
 
-Pipeline:  files in root --extract--> text --chunk--> passages (with line ranges) --BM25--> ranked hits
+Pipeline:  files in root --extract--> text --chunk--> passages (with line ranges)
+           --BM25 (exact words)-------\
+                                       RRF fusion --> ranked hits
+           --embeddings (meaning)-----/   (embeddings optional: without them, BM25 only)
 
 Security rule: every path a model gives us goes through `safe_resolve`, which only ever
 returns a file INSIDE the root (no `..`, no absolute paths, no symlink/junction escapes).
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 import re
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path, PurePath
-from typing import Callable, Optional
+from typing import Callable, Optional, Protocol, Sequence
 
 TEXT_EXTENSIONS = frozenset({".md", ".txt"})
 DOCUMENT_EXTENSIONS = frozenset({".pdf", ".docx"})  # need an extractor (Hermes's read_extract)
@@ -204,14 +209,74 @@ class BM25:
         return scored[:limit]
 
 
+# ---------------------------------------------------------------- embeddings (semantic search)
+
+class Embedder(Protocol):
+    """Turns text into vectors. Documents and queries are embedded DIFFERENTLY (asymmetric
+    retrieval: a short question should land near the passage that answers it)."""
+    model_id: str  # part of the cache key: vectors from different models are incompatible
+
+    def embed_documents(self, docs: Sequence[tuple[str, str]]) -> list[list[float]]: ...  # (title, text)
+    def embed_query(self, query: str) -> list[float]: ...
+
+
+def cosine(a: Sequence[float], b: Sequence[float]) -> float:
+    """Similarity of direction, -1..1. Meaning lives in the direction, not the length."""
+    dot = sum(x * y for x, y in zip(a, b))
+    norm = math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b))
+    return dot / norm if norm else 0.0
+
+
+def rrf(rankings: Sequence[Sequence[str]], k: int = 60) -> dict[str, float]:
+    """Reciprocal Rank Fusion: score(item) = sum over rankings of 1 / (k + rank).
+    Uses only ranks, so BM25 scores and cosine similarities never need to be comparable.
+    k=60 (the standard value) keeps one list's #1 from drowning out agreement between lists."""
+    scores: dict[str, float] = {}
+    for ranking in rankings:
+        for rank, item in enumerate(ranking, start=1):
+            scores[item] = scores.get(item, 0.0) + 1.0 / (k + rank)
+    return scores
+
+
+class EmbeddingCache:
+    """Vectors on disk, keyed by a hash of (model, title, text): a passage is embedded once,
+    and again only when its text changes. Unknown keys are pruned on save."""
+
+    def __init__(self, path: Optional[Path]):
+        self.path = path
+        self.vectors: dict[str, list[float]] = {}
+        if path and path.is_file():
+            try:
+                self.vectors = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                self.vectors = {}  # a corrupt cache costs re-embedding, never a crash
+
+    @staticmethod
+    def key(model_id: str, title: str, text: str) -> str:
+        return hashlib.sha256(f"{model_id}\n{title}\n{text}".encode("utf-8")).hexdigest()
+
+    def save(self, keep: set[str]) -> None:
+        self.vectors = {k: v for k, v in self.vectors.items() if k in keep}
+        if self.path:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self.vectors), encoding="utf-8")
+            tmp.replace(self.path)  # atomic: a crash mid-write never leaves half a file
+
+
 # ---------------------------------------------------------------- the index (cached per file)
 
 class KnowledgeBase:
     """Extracts and chunks each file once; re-reads a file only when its size/mtime changes."""
 
-    def __init__(self, root: Path, document_extractor: Optional[Extractor]):
+    CANDIDATES = 20  # how deep each ranking goes before fusion
+
+    def __init__(self, root: Path, document_extractor: Optional[Extractor],
+                 embedder: Optional[Embedder] = None, cache_path: Optional[Path] = None):
         self.root = root.resolve()
         self.document_extractor = document_extractor
+        self.embedder = embedder
+        self.vectors = EmbeddingCache(cache_path) if embedder else None
         self._cache: dict[str, tuple[tuple[int, int], list[Chunk], str]] = {}
         self.skipped: dict[str, str] = {}  # file -> reason it could not be read
 
@@ -244,16 +309,52 @@ class KnowledgeBase:
 
     def search(self, query: str, limit: int = 5) -> dict:
         chunks = self.refresh()
-        hits = BM25(chunks).search(query, limit)
+        ids = {id(c): f"{c.file}:{c.start_line}" for c in chunks}
+        by_id = {ids[id(c)]: c for c in chunks}
+
+        keyword = BM25(chunks).search(query, self.CANDIDATES)
+        matched = {ids[id(c)]: m for _, c, m in keyword}
+        rankings = [[ids[id(c)] for _, c, _ in keyword]]
+
+        similarity: dict[str, float] = {}
+        mode = "keyword"
+        if self.embedder is not None and chunks:
+            try:
+                similarity = self._similarities(query, chunks, ids)
+                rankings.append(sorted(similarity, key=similarity.get, reverse=True)[:self.CANDIDATES])
+                mode = "hybrid"
+            except Exception as exc:  # quota, network, bad key: degrade to keyword, and say so
+                mode = f"keyword only (semantic search unavailable: {str(exc)[:200]})"
+
+        fused = rrf(rankings)
+        best = sorted(fused, key=lambda i: (-fused[i], i))[:limit]
         return {
             "query": query,
-            "results": [{"file": c.file, "lines": f"{c.start_line}-{c.end_line}",
-                         "score": round(s, 2), "matched_words": m,
-                         "text": numbered(c.text, c.start_line, 700)}
-                        for s, c, m in hits],
+            "mode": mode,
+            "results": [{"file": by_id[i].file,
+                         "lines": f"{by_id[i].start_line}-{by_id[i].end_line}",
+                         "matched_words": matched.get(i, []),
+                         "similarity": round(similarity[i], 3) if i in similarity else None,
+                         "text": numbered(by_id[i].text, by_id[i].start_line, 700)}
+                        for i in best],
             "searched_files": len({c.file for c in chunks}),
             "skipped_files": self.skipped,
         }
+
+    def _similarities(self, query: str, chunks: list[Chunk], ids: dict[int, str]) -> dict[str, float]:
+        """Cosine similarity of the query to every passage. Embeds only passages not cached."""
+        model = self.embedder.model_id
+        keys = {ids[id(c)]: EmbeddingCache.key(model, c.file, c.text) for c in chunks}
+        missing = [c for c in chunks if keys[ids[id(c)]] not in self.vectors.vectors]
+        if missing:
+            vectors = self.embedder.embed_documents([(c.file, c.text) for c in missing])
+            if len(vectors) != len(missing):
+                raise ValueError(f"embedder returned {len(vectors)} vectors for {len(missing)} passages")
+            for c, v in zip(missing, vectors):
+                self.vectors.vectors[keys[ids[id(c)]]] = v
+            self.vectors.save(set(keys.values()))
+        q = self.embedder.embed_query(query)
+        return {i: cosine(q, self.vectors.vectors[k]) for i, k in keys.items()}
 
     def read(self, relative: str, start_line: int = 1, max_lines: int = 100) -> dict:
         path = safe_resolve(self.root, relative)

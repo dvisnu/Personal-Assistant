@@ -2,12 +2,23 @@
 # Created with: hermes profile create knowledge --description "Answers questions from the user's own documents in storage/, citing file and line."
 # Applied by: python scripts/deploy.py knowledge
 #
-# Phase 4.1 spike: only tools and plugins. SOUL, model choice and skin come in 4.3.
 
+# Nemotron, like research: the procedure needs real tool use (search, retry with other
+# words, read). PRIVACY: this agent sends the user's document text to the model provider.
+# So NO Gemini fallback here (Google's free tier may use prompts to improve its products).
+# The answer also passes through Argus, whose last-resort fallback IS Gemini: decide that
+# before real files go into storage/ (docs/models.md, Lesson 8.4).
 model:
   provider: nvidia
   default: nvidia/nemotron-3-ultra-550b-a55b
   base_url: https://integrate.api.nvidia.com/v1
+
+fallback_providers:
+  # Same model, different provider and quota
+  - provider: openrouter
+    model: nvidia/nemotron-3-ultra-550b-a55b:free
+    base_url: https://openrouter.ai/api/v1
+    api_mode: chat_completions
 
 # Least privilege: ONLY our read-only knowledge toolset (plugins/knowledge-base).
 # Not Hermes's `file` toolset: it includes write_file/patch and reads anywhere on disk.
@@ -28,10 +39,17 @@ plugins:
   enabled: [specialist-guard, knowledge-base]
   disabled: [hermes-mobile-app-connector]
   # The ONE folder the knowledge tools can see. No value = tools refuse (fail closed).
+  # embedding_model: hybrid search (BM25 + Gemini Embedding 2, RRF fusion), Phase 4.4.
+  # Sends passage text to Google's free tier (user decision 2026-12-11, docs/models.md).
   entries:
     knowledge-base:
       settings:
         root: "{{repo}}/storage"
+        embedding_model: gemini-embedding-2
+        embedding_dims: 768
 
 approvals:
   mode: manual
+
+display:
+  skin: knowledge

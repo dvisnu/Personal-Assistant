@@ -18,3 +18,6 @@ __pycache__/
 Thumbs.db
 .DS_Store
 .vscode/
+
+# --- Test caches (e.g. embeddings from tests/kb_eval.py --hybrid) ---
+tests/.cache/

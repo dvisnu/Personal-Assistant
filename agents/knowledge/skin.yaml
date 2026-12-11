@@ -1,0 +1,8 @@
+# CLI look for the knowledge agent (shown when chatting with it directly: hermes -p knowledge).
+name: knowledge
+description: Knowledge specialist
+
+branding:
+  agent_name: "Knowledge"
+  welcome: "Knowledge agent ready. Ask about your saved documents; answers cite file and line."
+  response_label: " ◇ Knowledge "

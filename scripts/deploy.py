@@ -95,21 +95,27 @@ def to_cli(value) -> str:
     return str(value)
 
 
-def current_value(profile: str | None, key: str):
+def is_current(profile: str | None, key: str, wanted) -> bool:
+    """Does Hermes already hold `wanted` for `key`? Compares the parsed value AND the raw text:
+    `config get` prints strings unquoted, and PyYAML reads a bare off/on/yes/no as a boolean,
+    so the string "off" would never compare equal (and redeploy every time)."""
     result = hermes(profile, "config", "get", key)
     if result.returncode != 0:
-        return None
+        return False
+    raw = result.stdout.strip()
+    if raw == to_cli(wanted):
+        return True
     try:
-        return yaml.safe_load(result.stdout)
+        return yaml.safe_load(result.stdout) == wanted
     except yaml.YAMLError:
-        return result.stdout.strip()
+        return False
 
 
 def deploy_config(profile: str | None, config_file: Path, dry_run: bool) -> int:
     wanted = expand(yaml.safe_load(config_file.read_text(encoding="utf-8")) or {})
     changes = 0
     for key, value in flatten(wanted):
-        if current_value(profile, key) == value:
+        if is_current(profile, key, value):
             print(f"    = {key}")
             continue
         changes += 1

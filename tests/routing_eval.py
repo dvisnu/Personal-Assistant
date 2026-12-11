@@ -31,6 +31,12 @@ CASES: list[tuple[str, str | None]] = [
     ("What is DNS?", None),
     ("Teach me how binary search works", None),  # tutoring skill, not research
     ("What's 15% of 2400?", None),
+    ("What did I write down about my Japan trip?", "knowledge"),
+    ("When does my passport expire? Check my notes.", "knowledge"),
+    ("Do I have anything saved about my car?", "knowledge"),
+    ("What's in my health notes?", "knowledge"),
+    # Japan is in the user's notes, but this needs the web: tests that routing reads intent.
+    ("When does cherry blossom season usually start in Kyoto?", "research"),
 ]
 
 
@@ -79,6 +85,21 @@ def delegations(con: sqlite3.Connection, session_id: str) -> list[str]:
     return profiles
 
 
+def tools_called(con: sqlite3.Connection, session_id: str) -> list[str]:
+    """Names of every tool a session called, unwrapping Tool Search's tool_call bridge."""
+    names = []
+    for (raw,) in con.execute("select tool_calls from messages where session_id=? and tool_calls is not null",
+                              (session_id,)):
+        for call in json.loads(raw):
+            fn = call.get("function", call)
+            names.append(fn.get("name", "?"))
+            if fn.get("name") == "tool_call":
+                args = fn.get("arguments") or {}
+                args = json.loads(args) if isinstance(args, str) else args
+                names += [c.get("name", "?") for c in args.get("calls", [])]
+    return names
+
+
 def tool_list(con: sqlite3.Connection, tools_hash: str | None) -> str:
     """sessions.tool_names holds a hash; the tool schema JSON is stored once in system_prompts."""
     if not tools_hash:
@@ -93,7 +114,7 @@ def tool_list(con: sqlite3.Connection, tools_hash: str | None) -> str:
 def children(session_id: str) -> list[str]:
     """Child sessions (delegated subagents): where they ran, on which model, with which tools."""
     found = []
-    for profile in (None, "research"):
+    for profile in (None, "research", "knowledge"):
         con = read_only(state_db(profile))
         for model, prompt, prompt_hash, tools in con.execute(
                 "select model, system_prompt, system_prompt_hash, tool_names from sessions "
@@ -123,9 +144,14 @@ def run_case(number: int, prompt: str, expected: str | None) -> bool:
         ok = not used
     else:
         ok = bool(used) and all(p == expected for p in used)
+    # Argus must never search the user's documents itself (Lesson 8.3), even if it then delegates.
+    kb_by_argus = [t for t in tools_called(con, session_id) if t.startswith("kb_")]
+    ok = ok and not kb_by_argus
     verdict = "PASS" if ok else "FAIL"
     print(f"[{number}] {verdict}  expected={expected or 'no delegation'}  got={used or 'no delegation'}  "
           f"argus_calls={calls}  {seconds:.0f}s\n      prompt: {prompt}")
+    if kb_by_argus:
+        print(f"      Argus called {kb_by_argus} itself")
     for line in children(session_id):
         print(f"      {line}")
     reply = result.stdout.split("session_id:")[0].strip().replace("\n", " ")

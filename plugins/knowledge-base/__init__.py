@@ -8,18 +8,30 @@ patch, and its read_file can read anywhere on disk (Lesson 8).
 
 Config (per profile, set by scripts/deploy.py):
     plugins.entries.knowledge-base.settings.root: <absolute path of storage/>
+    plugins.entries.knowledge-base.settings.delegate_to: <profile>   (optional)
+    plugins.entries.knowledge-base.settings.embedding_model: gemini-embedding-2  (optional)
+    plugins.entries.knowledge-base.settings.embedding_dims: 768                  (optional)
+embedding_model set -> hybrid search (BM25 + Gemini embeddings, fused with RRF), using the
+profile's GOOGLE_API_KEY. Vectors are cached in <profile home>/plugin-data/knowledge-base/.
+No key, quota exhausted or network down -> keyword search, and results say so.
 No root configured -> every tool returns an error (fail closed, never a default folder).
+delegate_to set -> the tools refuse in THIS profile and say which specialist to delegate to.
+Argus sets it: it must have the tools (so its children inherit them) but must not use them
+itself (Lesson 8.4). Settings are read from the ACTIVE profile, so inside a delegated
+knowledge child (no delegate_to there) the tools work.
 
 Enabled in BOTH the knowledge profile and Argus's: a delegated child can only get tools its
 parent has (Lesson 8.1). The specialist-guard then limits the child to this toolset.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from pathlib import Path
 
 from . import kb
+from .gemini import GeminiEmbedder
 
 logger = logging.getLogger(__name__)
 TOOLSET = "knowledge"
@@ -40,7 +52,16 @@ def _document_extractor():
     return lambda path: extract_document_text(str(path))
 
 
+class DelegateInstead(RuntimeError):
+    """These tools are not used directly in this profile."""
+
+
 def _base(ctx) -> kb.KnowledgeBase:
+    delegate_to = ctx.get_config("delegate_to")
+    if delegate_to:
+        raise DelegateInstead(
+            f"Don't search the user's documents yourself: call delegate_task with "
+            f"profile='{delegate_to}' and a self-contained goal (the user's question).")
     root = ctx.get_config("root")
     if not root:
         raise RuntimeError("knowledge base not configured: set "
@@ -48,10 +69,39 @@ def _base(ctx) -> kb.KnowledgeBase:
     root_path = Path(root)
     if not root_path.is_dir():
         raise RuntimeError(f"knowledge base folder does not exist: {root_path}")
-    key = str(root_path.resolve())
+    model = ctx.get_config("embedding_model")
+    dims = int(ctx.get_config("embedding_dims") or 768)
+    home = _profile_home()
+    key = f"{root_path.resolve()}|{model}|{dims}|{home}"
     if key not in _bases:
-        _bases[key] = kb.KnowledgeBase(root_path, _document_extractor())
+        embedder, cache = None, None
+        if model:
+            api_key = _secret("GOOGLE_API_KEY")
+            if api_key:
+                embedder = GeminiEmbedder(api_key, model=model, dims=dims)
+                root_id = hashlib.sha256(str(root_path.resolve()).encode()).hexdigest()[:12]
+                cache = home / "plugin-data" / "knowledge-base" / f"embeddings-{root_id}.json"
+            else:
+                logger.warning("knowledge-base: embedding_model set but no GOOGLE_API_KEY: keyword only")
+        _bases[key] = kb.KnowledgeBase(root_path, _document_extractor(), embedder, cache)
     return _bases[key]
+
+
+def _secret(name: str):
+    """Hermes's scope-aware secret lookup (the active profile's key, never another's)."""
+    try:
+        from agent.secret_scope import get_secret
+    except Exception:  # outside Hermes (tests)
+        return None
+    return get_secret(name)
+
+
+def _profile_home() -> Path:
+    try:
+        from hermes_constants import get_hermes_home
+        return Path(get_hermes_home())
+    except Exception:  # outside Hermes (tests)
+        return Path.home() / ".knowledge-base-test"
 
 
 def _run(fn) -> str:
@@ -80,9 +130,10 @@ KB_LIST = _schema(
     [])
 KB_SEARCH = _schema(
     "kb_search",
-    "Keyword search over the user's own documents. Returns the best-matching passages with "
-    "file and line numbers. Matches exact words (no synonyms): if nothing is found, retry "
-    "with other words the document might use.",
+    "Search the user's own documents. Returns the best passages with file and line numbers. "
+    "'mode' says how: hybrid = exact words + meaning (synonyms match); keyword only = exact "
+    "words, so retry with other words the document might use. 'similarity' (0-1) is how close "
+    "in meaning a passage is: low values are weak matches that may not answer the question.",
     {"query": {"type": "string", "description": "Words to look for."},
      "limit": {"type": "integer", "description": "Max passages (default 5, max 10)."}},
     ["query"])

@@ -520,3 +520,65 @@ The audit log was empty.
   `kb-canary.txt` itself, so `safe_resolve` never saw the attack. Security boundaries get a
   **deterministic** check: the deployed plugin, called directly in Hermes's Python with the
   deployed config, 9 attacks → 0 leaks. Models are for behaviour tests, not boundary tests.
+
+## Lesson 8.4: The knowledge agent (SOUL, routing in code, two evals)
+
+- **Privacy is system-wide.** The knowledge child's answer quotes your documents and goes
+  back to Argus, so it passes through Argus's providers too. Knowledge agent: NVIDIA →
+  OpenRouter (same model), no Gemini. Argus's Gemini last resort is an **open decision**
+  before real files go into `storage/` (docs/models.md).
+- **Routing enforced in code.** Argus must HAVE the kb tools (children inherit, 8.1) but
+  must not USE them. Plugin setting `delegate_to: knowledge` in Argus's profile → the tools
+  refuse there and name the specialist. Settings are read from the *active* profile, so in
+  the delegated child (no `delegate_to`) they work. SOUL rule + example as well.
+- SOUL procedure: search → retry with the document's likely words (2–3×) → `kb_list`
+  fallback → read → answer with `file:lines`, or exactly "Not found in your documents."
+  The SOUL example (dentist) is deliberately NOT an eval question (Lesson 7.3).
+- `deploy.py` bug: `config get` prints `off` unquoted, PyYAML reads it as `False`, so the
+  string "off" "changed" on every deploy. Fix: also compare the raw text. YAML 1.1 treats
+  yes/no/on/off as booleans: quote them.
+- **Routing eval 12/13**: all 5 knowledge cases pass, including the tricky one (Kyoto blossom
+  = research, although Japan is in the notes). The failure: a research case where Argus
+  ran `web_search` itself. Re-run 3× → 3/3 pass: **random, not a regression**. Still a real
+  weakness (Argus has web tools and a SOUL "quick search" fallback): Phase 8 hardening.
+- **Knowledge eval** (`tests/knowledge_eval.py`, answer quality, checks citations against
+  what tools really returned): **10/10**, including 2/2 "not found" without guessing and the
+  injection warning with exact lines.
+- **Eval bug:** the first run passed a "Not found…" answer because it mentioned the right
+  file. Fix: "Not found" fails when a source is expected. The question was also ambiguous
+  ("lentil soup" vs. a dal recipe): when a model "fails", check the question too.
+- **Agent vs tool:** the search tool alone finds 0/6 paraphrases; the AGENT answers all of
+  them, because the SOUL makes it retry with synonyms. Cost: up to 7 tool calls instead of
+  1–2, and it relies on guessing words (or opening files by name), which won't scale to
+  hundreds of files. That is the real case for embeddings (4.4): fewer calls, and meaning
+  matched by the index, not by the model's guesses.
+- Side effect noted: with Tool Search off, the knowledge child sees 22 inherited tool
+  definitions (the guard blocks them, but they cost tokens on every request).
+
+## Lesson 8.5: Embeddings and hybrid search (Gemini Embedding 2)
+
+- An **embedding** = a list of numbers (768 here) placing a text's MEANING in space; similar
+  meanings point the same way, so similarity = **cosine** (angle, not length).
+- **Asymmetric retrieval**: queries and documents are embedded differently.
+  `gemini-embedding-2` has no `task_type` field: the task goes in the text
+  (`task: search result | query: …` vs `title: <file> | text: …`). Checked in Google's docs,
+  not guessed; the docs contradicted themselves on where the size field goes, so the client
+  **raises** if vectors come back the wrong size: the first live call settled it.
+- **Hybrid search**: BM25 (exact words: names, numbers) + vectors (meaning), merged with
+  **Reciprocal Rank Fusion**: score = Σ 1/(60 + rank). Ranks only, so the two score scales
+  never need calibrating. Weak spot seen live: one filler-ish word ("back") put a wrong file
+  in both lists and RRF rewarded the agreement (#2 instead of #1). Not tuned: on 12 files
+  that would be overfitting the test.
+- **Cache**: vectors on disk keyed by sha256(model, title, text), so a passage is embedded
+  once, re-embedded only when it changes, pruned when deleted. Then 1 request per search
+  (free tier: 1,000/day). Lives in the profile's `plugin-data/`, not in the user's files.
+- **Graceful degradation** (availability, not security): no key / quota / network → keyword
+  search, and `mode` says why. Contrast: the path boundary fails CLOSED.
+- Key: `agent.secret_scope.get_secret("GOOGLE_API_KEY")`, Hermes's scope-aware lookup
+  (the active profile's key, never another profile's). Never read the `.env` ourselves.
+- Results, same documents and questions:
+  - search tool (`kb_eval.py`): paraphrase hit@3 **0/6 → 6/6**, keyword 7/7 unchanged.
+  - agent (`knowledge_eval.py`): 10/10 both times; paraphrase questions **~4 → 2 tool calls**,
+    total ~39 → 31. "Not found" still ~7 calls: proving absence makes the model cautious.
+- **No clean "not found" threshold**: non-answers' best similarity 0.58–0.60, real answers
+  0.66–0.79. A gap, but narrow: the agent sees `similarity` and judges; no hard cutoff.

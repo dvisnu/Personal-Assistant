@@ -47,10 +47,14 @@ skills:
 plugins:
   enabled: [hermes-mobile-app-connector, advanced-delegation, knowledge-base]
   # Same root as the knowledge profile (which one a call reads depends on the active profile).
+  # delegate_to: in THIS profile the kb tools refuse and tell Argus to delegate. A SOUL rule
+  # alone didn't stop Argus using them itself (Lesson 8.3); code does. Inside a knowledge
+  # child the knowledge profile's settings apply (no delegate_to there), so the tools work.
   entries:
     knowledge-base:
       settings:
         root: "{{repo}}/storage"
+        delegate_to: knowledge
 
 # Delegation: Argus picks a specialist per task. The model sees ONLY these names and
 # descriptions, so the description is the routing logic: say WHEN to use it.

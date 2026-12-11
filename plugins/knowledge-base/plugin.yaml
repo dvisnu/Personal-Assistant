@@ -1,13 +1,14 @@
 name: knowledge-base
 label: Knowledge Base
 kind: standalone
-version: 0.1.0
+version: 0.2.0
 author: Visnu
 description: >
   Read-only search over the user's documents (.md .txt .pdf .docx) in one
   folder (settings.root, the repo's storage/). Provides the `knowledge`
-  toolset: kb_list, kb_search (BM25 keyword ranking), kb_read. Every path is
-  confined to the root, and no tool can write.
+  toolset: kb_list, kb_search (BM25 keywords + optional Gemini embeddings,
+  fused with RRF), kb_read. Every path is confined to the root, and no tool
+  can write. With embeddings on, passage text is sent to Google's API.
 requires_hermes: ">=0.23.0"
 provides_tools: [kb_list, kb_search, kb_read]
 provides_hooks: []
