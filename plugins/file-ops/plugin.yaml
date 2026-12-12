@@ -1,0 +1,15 @@
+name: file-ops
+label: File Ops
+kind: standalone
+version: 0.1.0
+author: Visnu
+description: >
+  The File agent's tools over one folder (settings.root, the repo's storage/):
+  fs_list, fs_read, fs_write (.md .txt .docx; create/append/overwrite), fs_mkdir,
+  fs_move, fs_delete. Every path is confined to the root; hidden items (.trash)
+  are off limits. Delete moves to storage/.trash and overwrite keeps the old
+  version there. A pre_tool_call hook asks the user (Hermes's approval gate)
+  before delete and overwrite; with nobody to ask, Hermes blocks them.
+requires_hermes: ">=0.23.0"
+provides_tools: [fs_list, fs_read, fs_write, fs_mkdir, fs_move, fs_delete]
+provides_hooks: [pre_tool_call]

@@ -1,0 +1,44 @@
+# File agent = Hermes profile "files" (%LOCALAPPDATA%\hermes\profiles\files).
+# Created with: hermes profile create files --description "Organises the user's files in storage/: create, write, move, rename, delete (to trash)."
+# Applied by: python scripts/deploy.py files
+
+# Nemotron, like research and knowledge: the procedure needs real tool use (list, check,
+# act, verify). PRIVACY: this agent reads and writes the user's files, so the same chain
+# as the knowledge agent (Lesson 8.4).
+model:
+  provider: nvidia
+  default: nvidia/nemotron-3-ultra-550b-a55b
+  base_url: https://integrate.api.nvidia.com/v1
+
+fallback_providers:
+  - provider: openrouter
+    model: nvidia/nemotron-3-ultra-550b-a55b:free
+    base_url: https://openrouter.ai/api/v1
+    api_mode: chat_completions
+
+# Least privilege: ONLY our file_ops toolset (plugins/file-ops), confined to storage/.
+# Not Hermes's `file` toolset (writes anywhere on disk) and no terminal (rm, move, ...).
+platform_toolsets:
+  cli: [file_ops]
+
+# Our plugin tools are the only tools: send their schemas directly, no Tool Search (Lesson 8.3).
+tools:
+  tool_search:
+    enabled: "off"
+
+# file-ops: the tools + the approval gate (delete/overwrite ask the user; Lesson 9).
+# specialist-guard: when Argus delegates here, blocks every inherited tool not in file_ops.
+plugins:
+  enabled: [specialist-guard, file-ops]
+  disabled: [hermes-mobile-app-connector]
+  # The ONE folder the file tools can touch. No value = tools refuse (fail closed).
+  entries:
+    file-ops:
+      settings:
+        root: "{{repo}}/storage"
+
+approvals:
+  mode: manual
+
+display:
+  skin: files

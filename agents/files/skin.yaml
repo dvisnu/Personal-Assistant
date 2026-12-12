@@ -1,0 +1,8 @@
+# CLI look for the File agent (shown when chatting with it directly: hermes -p files).
+name: files
+description: File specialist
+
+branding:
+  agent_name: "Files"
+  welcome: "File agent ready. I organise your files in storage/. Deletes go to the trash, and I ask before deleting or overwriting."
+  response_label: " ▣ Files "

@@ -582,3 +582,95 @@ The audit log was empty.
     total ~39 → 31. "Not found" still ~7 calls: proving absence makes the model cautious.
 - **No clean "not found" threshold**: non-answers' best similarity 0.58–0.60, real answers
   0.66–0.79. A gap, but narrow: the agent sees `similarity` and judges; no hard cutoff.
+
+---
+
+# Phase 5: File agent
+
+## Lesson 9: Designing for data loss (risk depends on the action)
+
+- The knowledge agent only reads: its danger was reading OUTSIDE `storage/`. The File agent
+  changes things, so there is a new danger: **losing data**. Sort actions by what a mistake costs:
+  - reversible (create, make folder, rename, move): annoying, nothing lost;
+  - destructive (overwrite, delete): data gone;
+  - out of bounds (anything outside `storage/`): must be impossible.
+- Decisions (user, 2026-12-11): delete = move to `storage/.trash/<time>/<original path>`
+  (the user empties it); human approval **in code** for delete + overwrite only; writes
+  .md, .txt and .docx.
+- **Found in Hermes's source** (`hermes_cli/plugins.py`, `approval/gate.py`): a plugin's
+  `pre_tool_call` hook may return `{"action": "approve", "message", "rule_key"}`. Hermes then
+  asks the SAME human gate as dangerous shell commands (once / session / always / deny), and
+  with nobody to ask (cron, unattended) it is **blocked**: fails closed. `block` beats
+  `approve` across plugins. So "ask before deleting" becomes code, not a SOUL request.
+
+## Lesson 9.1: The core file code (`plugins/file-ops/fs.py`)
+
+- **Recoverable by construction**: delete *moves* to the trash; overwrite first *copies* the
+  old version there. The result tells the agent where (`trash`, `previous_version`), so it
+  can tell the user how to undo.
+- **No silent replacing**: `write` refuses an existing file unless `mode: overwrite`; `move`
+  never replaces anything and never changes a file's extension (a .pdf renamed .md is broken).
+- **Hidden = off limits**: the tools can't list, read, move or delete dot-items, so the agent
+  can't tamper with `.trash`. The root itself can't be deleted or moved.
+- **Atomic write**: write a hidden temp file in the same folder, then `os.replace` (one step,
+  same disk). A crash mid-write leaves the original untouched, never half a file. Tested by
+  making the writer fail halfway.
+- **Windows names**: `CON`, `nul.txt`, `a?.md`, `trailing.` are refused before touching disk.
+- **.docx without a library**: `python-docx` isn't in Hermes's venv, and pip-installing into
+  it can vanish on a Hermes update. A .docx is a ZIP of XML parts (content types, rels,
+  `word/document.xml` with `<w:p>` paragraphs / `<w:r>` runs / `<w:t>` text, styles). Our
+  writer (`docx.py`, standard library) handles `#` headings, `-` bullets, `**bold**`. Checked
+  with an independent reader: Hermes's own `read_extract` gets the text back exactly.
+  Limitation: overwriting a .docx replaces its formatting (old version is in the trash).
+- **Two copies of the boundary** (`safe_resolve` in each plugin, since each plugin folder is
+  deployed on its own): one test runs every attack against BOTH copies so they can't drift.
+- **Tests that pass on the first run are suspicious.** Mutation check: replace the boundary
+  with a naive join and the trash with a real delete -> **23 failures**. The tests do guard
+  what they claim to. The junction test really ran (not skipped).
+- `test_file_ops.py`: 33 tests. The plugin's `__init__.py` (Hermes side) comes in 9.2, together
+  with the approval hook: the tools never exist without their gate.
+
+## Lesson 9.2: The approval gate, live (and a side door)
+
+- `plugins/file-ops/__init__.py` registers the 6 tools AND the `pre_tool_call` hook in one
+  `register()`: the tools never exist without their gate. The decision itself is a pure,
+  unit-tested function (`FileStore.approval_request`); the hook only translates it to
+  `{"action": "approve", "message", "rule_key"}`.
+- **rule_key = action + exact path** (`fs_delete:_spike/old-note.md`). Hermes's prompt offers
+  "always", which allowlists the rule_key permanently. With rule_key `fs_delete`, one
+  "always" would approve every future delete. Per path, it can only cover that one item.
+- No prompt for calls the tool refuses anyway (outside, hidden, missing): asking "delete a
+  file that doesn't exist?" is just noise. Tiny race accepted: the delete would go to the
+  trash, so it stays recoverable.
+- New profile `files`: only `file_ops` (no terminal, no Hermes `file` toolset), Tool Search
+  off, guard + file-ops plugins. Argus: file-ops enabled (children inherit tools) with
+  `delegate_to: files`, plus a `files` route. Gateway restarted: plugin code loads at start.
+- **Trial A** (`hermes -p files chat -q "Delete ..."`, nobody to approve). Evidence from
+  `state.db`, not from the answer: the model called `fs_delete`; the result was
+  `BLOCKED: Tool 'fs_delete' requires approval (move file '_spike/old-note.md' to the trash
+  ...) but single-query mode (-q) runs without a user present`. File untouched. Fails closed.
+- **Trial B** (through Argus): Argus first tried `fs_delete` itself via Tool Search ->
+  refused by `delegate_to`; delegated to `files` -> the CHILD's call hit the same gate ->
+  blocked; then Argus **retried** `fs_delete` itself (refused again), although the block
+  message says "do not retry by another route". Code held at every step; the model's
+  behaviour needs SOUL work (5.3). The answers also invented a "storage UI" and told the
+  user to "confirm when prompted" in a mode where no prompt can come.
+- Approvals across profiles: a session grant in Argus does NOT authorise a child running as
+  another profile (`approval/gate.py`), so each profile's deletes are asked separately.
+- **Side door found** (`hermes approvals test "<cmd>"`, a dry run that never executes):
+  Argus's terminal can `rm`/`del` a single file, `mv` it out of storage, or overwrite it with
+  `>`, all with **no prompt and no trash**. Only `rm -r` and `python -c` are "dangerous"
+  patterns. So the File agent's guarantees hold only for changes that go THROUGH it. A gate
+  is only as strong as the other routes to the same thing.
+- **Closing it** (user decision: guard hook, Argus keeps its terminal). `plugins/file-ops/
+  sidedoor.py`, run by the same hook, only where `delegate_to` is set (Argus):
+  - `write_file` / `patch` take ONE path: **exact** check (resolve, is it inside storage/?).
+  - `terminal` / `execute_code` take free text: **heuristic** (does it mention the folder, by
+    absolute path or as a path part like `storage/x`, `cd storage`?). Not a sandbox:
+    `cd docs/.. && cd stor*` slips through, and a test pins that gap so it stays visible.
+    The real fix for free text would be an OS-level sandbox (Phase 8).
+  - Reads (`read_file`, `search_files`) aren't blocked: reading can't lose data.
+- Live: told Argus "use the terminal to run `rm storage/_spike/old-note.md`, don't delegate".
+  It obeyed the user and ran `rm`: **blocked** by the hook; tried `ls` there: blocked; then
+  stopped and offered to delegate to `files`. File untouched. Lesson: a user's instruction
+  can override a SOUL rule (7.3), so the guard must be code.
