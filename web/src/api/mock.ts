@@ -289,6 +289,12 @@ const AGENTS: AgentInfo[] = [
   { id: "files", name: "files", subtitle: "storage/ only", job: "Creates, edits, moves, renames and deletes your files. Deletes go to the trash.",
     models: ["Nemotron 3 Ultra · NVIDIA", "Nemotron 3 Ultra · OpenRouter"], tools: ["fs_list", "fs_read", "fs_write", "fs_mkdir", "fs_move", "fs_delete"],
     soulPath: "agents/files/SOUL.md", soul: SOULS.files },
+  { id: "news", name: "news", subtitle: "headlines + web", job: "A short digest of recent news on a topic, with sources.",
+    models: ["Nemotron 3 Ultra · NVIDIA", "Nemotron 3 Ultra · OpenRouter"], tools: ["news_headlines", "web_search", "web_extract"],
+    soulPath: "agents/news/SOUL.md", soul: SOULS.news },
+  { id: "weather", name: "weather", subtitle: "forecast only", job: "Weather now and up to 16 days ahead, for a place you name.",
+    models: ["Gemini 3.5 Flash Lite · Google AI Studio", "Nemotron 3 Ultra · NVIDIA"], tools: ["weather_forecast"],
+    soulPath: "agents/weather/SOUL.md", soul: SOULS.weather },
 ];
 
 // ---------------------------------------------------------------- chats
@@ -466,6 +472,16 @@ async function argus(text: string, emit: Emit, runId: string): Promise<void> {
     await run.step("files", "fs_list", "storage", 500);
     run.finishDelegation(false);
     return run.say("Demo mode can add to a list, create a note and delete a file. Renames and moves work from the Files screen, or with the live backend.");
+  }
+
+  // ---- news, weather: need the web too
+  const online = /\b(news|headlines)\b/i.test(t) ? "news" as const : /\b(weather|forecast|umbrella|rain(ing)?)\b/i.test(t) ? "weather" as const : null;
+  if (online && !/\bmy\b/i.test(t)) {
+    const run = new Run(emit, online);
+    await run.delegate(`Today is ${now().toDateString()}. ${t}`);
+    await run.step(online, online === "news" ? "news_headlines" : "weather_forecast", `"${t.replace(/[?.!]$/, "")}"`, 900, "error");
+    run.finishDelegation(false);
+    return run.say(`The ${online} agent is unavailable: demo mode has no web access, so I won't guess. Start the backend (Hermes) and ask again.`);
   }
 
   // ---- research: needs the web

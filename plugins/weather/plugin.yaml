@@ -1,0 +1,12 @@
+name: weather
+label: Weather
+kind: standalone
+version: 0.1.0
+author: Visnu
+description: >
+  Read-only weather for a named place, from Open-Meteo (free, no key).
+  Provides the `weather` toolset: weather_forecast. Only the place name and
+  its coordinates are sent, to open-meteo.com.
+requires_hermes: ">=0.23.0"
+provides_tools: [weather_forecast]
+provides_hooks: []

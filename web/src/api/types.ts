@@ -2,7 +2,7 @@
 // Shapes follow what the Python code already returns (plugins/file-ops/fs.py,
 // plugins/knowledge-base/kb.py) and Hermes's Runs API events, simplified.
 
-export type AgentId = "argus" | "research" | "knowledge" | "files";
+export type AgentId = "argus" | "research" | "knowledge" | "files" | "news" | "weather";
 
 // ---------- Files (storage/) ----------
 

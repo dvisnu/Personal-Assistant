@@ -1,0 +1,8 @@
+# CLI look for the news agent (shown when chatting with it directly: hermes -p news).
+name: news
+description: News specialist
+
+branding:
+  agent_name: "News"
+  welcome: "News agent ready. Name a topic; you get a short digest with sources."
+  response_label: " ◇ News "

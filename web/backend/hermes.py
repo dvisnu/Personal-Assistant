@@ -23,7 +23,7 @@ import httpx
 
 from .config import HERMES_URL, secret
 
-SPECIALISTS = ("research", "knowledge", "files")
+SPECIALISTS = ("research", "knowledge", "files", "news", "weather")
 CITATION = re.compile(r"((?:[\w.-]+/)*[\w.-]+\.(?:md|txt|docx|pdf)):(\d+)(?:-\d+)?")
 REPORT_LINE = re.compile(r"^\s*(?:[-*]\s*)?(Done|Not done|Undo)\s*:\s*(.+)$", re.I)
 
@@ -58,7 +58,7 @@ class Run:
 
 
 def _profile_from(preview: str) -> Optional[str]:
-    m = re.search(r"profile['\"]?\s*[=:]\s*['\"]?(research|knowledge|files)", preview or "")
+    m = re.search(rf"profile['\"]?\s*[=:]\s*['\"]?({'|'.join(SPECIALISTS)})\b", preview or "")
     if m:
         return m.group(1)
     for name in SPECIALISTS:

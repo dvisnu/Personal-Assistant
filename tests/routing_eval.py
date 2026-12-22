@@ -37,6 +37,11 @@ CASES: list[tuple[str, str | None]] = [
     ("What's in my health notes?", "knowledge"),
     # Japan is in the user's notes, but this needs the web: tests that routing reads intent.
     ("When does cherry blossom season usually start in Kyoto?", "research"),
+    ("Any news on electric cars today?", "news"),
+    ("Give me this week's headlines about space.", "news"),
+    ("Will it rain in London tomorrow?", "weather"),
+    ("What's the weather like in Tokyo right now?", "weather"),
+    ("What's the weather?", None),  # no place named: ask, don't guess
 ]
 
 
@@ -114,7 +119,7 @@ def tool_list(con: sqlite3.Connection, tools_hash: str | None) -> str:
 def children(session_id: str) -> list[str]:
     """Child sessions (delegated subagents): where they ran, on which model, with which tools."""
     found = []
-    for profile in (None, "research", "knowledge"):
+    for profile in (None, "research", "knowledge", "files", "news", "weather"):
         con = read_only(state_db(profile))
         for model, prompt, prompt_hash, tools in con.execute(
                 "select model, system_prompt, system_prompt_hash, tool_names from sessions "
@@ -160,6 +165,7 @@ def run_case(number: int, prompt: str, expected: str | None) -> bool:
 
 
 def main() -> None:
+    sys.stdout.reconfigure(encoding="utf-8")  # replies contain characters cp1252 can't print
     picked = [int(a) for a in sys.argv[1:]] or list(range(1, len(CASES) + 1))
     passed = sum(run_case(n, *CASES[n - 1]) for n in picked)
     print(f"\n{passed}/{len(picked)} passed")

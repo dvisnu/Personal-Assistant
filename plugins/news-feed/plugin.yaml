@@ -1,0 +1,12 @@
+name: news-feed
+label: News Feed
+kind: standalone
+version: 0.1.0
+author: Visnu
+description: >
+  Read-only recent headlines on a topic, from Google News RSS (free, no key,
+  personal use). Provides the `news_feed` toolset: news_headlines. Only the
+  topic words are sent, to news.google.com.
+requires_hermes: ">=0.23.0"
+provides_tools: [news_headlines]
+provides_hooks: []

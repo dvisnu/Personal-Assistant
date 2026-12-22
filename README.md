@@ -32,8 +32,13 @@ script copies them into the Hermes home folder (`%LOCALAPPDATA%\hermes`).
 | `agents/<name>/` | One folder per specialist (= a Hermes profile of the same name) |
 | `agents/research/` | **Research agent**: web-only tools, cited briefs. Try it: `hermes -p research chat` |
 | `agents/knowledge/` | **Knowledge agent**: answers from your documents in `storage/` with `file:lines` citations, read-only. Try it: `hermes -p knowledge chat` |
+| `agents/files/` | **File agent**: creates, edits, moves and deletes files in `storage/` (deletes go to the trash). Try it: `hermes -p files chat` |
+| `agents/news/` | **News agent**: digest of recent news on a topic, each story marked (read) or (headline only). Try it: `hermes -p news chat` |
+| `agents/weather/` | **Weather agent**: now and up to 16 days ahead for a named place. Try it: `hermes -p weather chat` |
 | `plugins/specialist-guard/` | Blocks any tool a delegated specialist isn't configured for |
 | `plugins/knowledge-base/` | `kb_list` / `kb_search` / `kb_read`: read-only, confined to `storage/` |
+| `plugins/news-feed/` | `news_headlines`: recent headlines from Google News RSS (no key; personal use) |
+| `plugins/weather/` | `weather_forecast`: Open-Meteo forecast (no key) |
 | `web/` | **Web UI** (React + TypeScript + Tailwind): Chat, Files, Knowledge, Agents. Without the backend it runs in demo mode on a copy of the sample files |
 | `web/server.py`, `web/backend/` | **Web UI backend** (FastAPI, 127.0.0.1:8765): files + trash via `fs.py`, search via `kb.py`, chat via Hermes's API server (127.0.0.1:8642) |
 | `scripts/deploy.py` | Applies `agents/` and `plugins/` to Hermes. Run with `--dry-run` first |

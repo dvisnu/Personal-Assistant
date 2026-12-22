@@ -11,6 +11,8 @@ step is one request). A model's RPD divided by ~15 is roughly how many tasks per
 | Orchestrator fallback | OpenRouter | nvidia/nemotron-3-ultra-550b-a55b:free | free-tier limits | Same model, different provider: the fallback has the same "brain" |
 | Research agent | NVIDIA | nvidia/nemotron-3-ultra-550b-a55b | 40 RPM (shared with Argus) | Must actually use tools; Gemini skipped page reads and faked "(read)" labels (Lesson 5.1) |
 | Knowledge agent | NVIDIA → OpenRouter (same model) | nvidia/nemotron-3-ultra-550b-a55b | 40 RPM (shared) | Must retry searches with other words. Reads private documents: **no Gemini fallback** |
+| News agent | NVIDIA → OpenRouter (same model) | nvidia/nemotron-3-ultra-550b-a55b | 40 RPM (shared) | Must read pages before writing (same reason as research), so no Lite fallback |
+| Weather agent | Google AI Studio → NVIDIA | Gemini 3.5 Flash Lite | 15 RPM, 500 RPD | One tool call + fixed format; own quota, so it spares the shared NVIDIA limit |
 | Format-only specialists | Google AI Studio | Gemini 3.5 Flash Lite | 15 RPM, 250K TPM, 500 RPD | Good at following output formats/style; weak at following tool procedures |
 | Format-only specialists | Google AI Studio | Gemini 3.1 Flash Lite | 15 RPM, 250K TPM, 500 RPD | Second, separate daily budget |
 | Fallback | OpenRouter | free models (`:free`) | check dashboard | Used when the others are rate-limited |

@@ -1,9 +1,18 @@
 import { Fragment, type ReactNode } from "react";
 import { Link } from "react-router";
 import { AlertTriangle, Check, RotateCcw, ShieldAlert, X } from "lucide-react";
-import type { AssistantMessage, Delegation, UserMessage } from "../api/types";
+import type { AgentId, AssistantMessage, Delegation, UserMessage } from "../api/types";
 import { AgentBadge, Button, Spinner } from "../components/ui";
 import { cn, formatDuration } from "../lib/format";
+
+const WORKING: Record<AgentId, string> = {
+  argus: "Argus is working…",
+  research: "Research is searching the web…",
+  knowledge: "Knowledge is searching your documents…",
+  files: "Files is working in storage/…",
+  news: "News is reading the headlines…",
+  weather: "Weather is checking the forecast…",
+};
 
 /** Tiny formatter: **bold**, `code`, paragraphs. Model text is never rendered as HTML. */
 export function RichText({ text }: { text: string }) {
@@ -63,7 +72,7 @@ export function AssistantBlock({ m, liveSteps, onApprove, busyApproval }: {
         <div className="flex items-center gap-2 text-muted"><Spinner className="h-3.5 w-3.5" /> Thinking…</div>
       )}
       {thinking && m.delegation?.status === "running" && (
-        <div className="text-muted">{m.delegation.agent === "research" ? "Research is searching the web…" : m.delegation.agent === "knowledge" ? "Knowledge is searching your documents…" : "Files is working in storage/…"}</div>
+        <div className="text-muted">{WORKING[m.delegation.agent]}</div>
       )}
 
       {m.approval && (

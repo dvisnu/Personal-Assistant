@@ -13,11 +13,15 @@ AGENTS = {
     "research": ("research", "research", "web only", "Current facts from the web, returned as a short brief with sources."),
     "knowledge": ("knowledge", "knowledge", "read-only", "Answers from your documents in storage/, citing file and line."),
     "files": ("files", "files", "storage/ only", "Creates, edits, moves, renames and deletes your files. Deletes go to the trash."),
+    "news": ("news", "news", "headlines + web", "A short digest of recent news on a topic, with sources."),
+    "weather": ("weather", "weather", "forecast only", "Weather now and up to 16 days ahead, for a place you name."),
 }
 TOOLSETS = {
     "web": ["web_search", "web_extract"],
     "knowledge": ["kb_list", "kb_search", "kb_read"],
     "file_ops": ["fs_list", "fs_read", "fs_write", "fs_mkdir", "fs_move", "fs_delete"],
+    "news_feed": ["news_headlines"],
+    "weather": ["weather_forecast"],
 }
 PROVIDERS = {"nvidia": "NVIDIA", "openrouter": "OpenRouter", "gemini": "Google AI Studio"}
 

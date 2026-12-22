@@ -1,0 +1,8 @@
+# CLI look for the weather agent (shown when chatting with it directly: hermes -p weather).
+name: weather
+description: Weather specialist
+
+branding:
+  agent_name: "Weather"
+  welcome: "Weather agent ready. Name a place, and a day if you like."
+  response_label: " ◇ Weather "

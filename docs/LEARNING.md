@@ -787,3 +787,30 @@ The audit log was empty.
 - We changed all four at once, so we know the package works, not which part did the most.
 - The eval grades the agent's own reply and the disk, on throwaway files. It approves only
   actions on those files. Run it after any change to the files SOUL or its model.
+
+# More specialists
+
+## Lesson 11: Adding a specialist (news, weather)
+
+- **The recipe**: a Hermes profile, a plugin with the tools, a SOUL, a
+  config (model, toolset, guard), a route in Argus's config, a line in Argus's SOUL, eval cases.
+  The plugin must be enabled in Argus too (a child only gets tools its parent has), with
+  `delegate_to` so Argus itself can't use it.
+- **Pick the model by the job.** Weather = one tool call + fixed format, so Gemini Flash Lite, on
+  its own quota. News = choose stories and really read them, so Nemotron (Lesson 5.1).
+- **Free data without keys:** Open-Meteo (weather), Google News RSS (headlines; personal use).
+  Code does the exact work: weather codes become words, the time window is checked against each
+  headline's date, an unknown code says "unknown" instead of leaving the model to guess.
+- **An agent without its tools doesn't fail, it improvises.** `hermes chat` runs through the
+  gateway, which loads plugin code only at start. Before the restart, weather printed a tool call
+  as text, and news did its own web searches and called weeks-old stories "last 72 hours". When
+  an agent acts oddly, first check which tools the session really had.
+- **A fresh headline can lead to a stale page.** News searched for today's "UK may ease EV target"
+  and found an old, undated article on the same theme, then put TODAY'S date on it: false but
+  convincing. "Copy dates exactly" didn't help, because the page had no date. The rule now: a page
+  counts as (read) only if it shows its own date; otherwise the story stays (headline only).
+  This is still a SOUL rule, so it lowers the risk rather than removing it.
+- **Old routes must shrink when new ones arrive** (Lesson 9.4 again): "news" was in research's
+  description, so it was removed there and the border written down: a round-up is news, one
+  specific fact is research.
+- Routing eval: 9/9 (the 5 new cases plus 4 old ones).

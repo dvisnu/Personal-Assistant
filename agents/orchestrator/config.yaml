@@ -47,7 +47,7 @@ skills:
 # every fs_* tool refuse in Argus itself; only the files child, with its own settings, uses them.
 # Plugin CODE loads when the gateway starts: restart the gateway after changing this.
 plugins:
-  enabled: [hermes-mobile-app-connector, advanced-delegation, knowledge-base, file-ops]
+  enabled: [hermes-mobile-app-connector, advanced-delegation, knowledge-base, file-ops, weather, news-feed]
   # Same root as the knowledge profile (which one a call reads depends on the active profile).
   # delegate_to: in THIS profile the kb tools refuse and tell Argus to delegate. A SOUL rule
   # alone didn't stop Argus using them itself (Lesson 8.3); code does. Inside a knowledge
@@ -61,6 +61,12 @@ plugins:
       settings:
         root: "{{repo}}/storage"
         delegate_to: files
+    weather:
+      settings:
+        delegate_to: weather
+    news-feed:
+      settings:
+        delegate_to: news
 
 # Delegation: Argus picks a specialist per task. The model sees ONLY these names and
 # descriptions, so the description is the routing logic: say WHEN to use it.
@@ -70,11 +76,15 @@ delegation:
     profile_routes:
       profiles:
         - name: research
-          description: "Web research. Use for anything needing current, recent or checkable facts (news, results, prices, versions, 'latest', 'this year') or when sources are wanted. Returns a cited brief."
+          description: "Web research. Use for anything needing current, recent or checkable facts (results, prices, versions, 'latest', 'this year') or when sources are wanted. Answers a QUESTION with a cited brief. Not for a round-up of news (news) or the weather (weather)."
         - name: knowledge
           description: "The user's own documents (notes and files saved in storage/). Use when the user asks about 'my notes', 'my files', 'what did I write/save about X'. Read-only; answers cite file and line."
         - name: files
           description: "Changes to the user's files in storage/: create or write a note or document (.md .txt .docx), add to a list, make folders, move, rename, sort or delete files. Use when the user wants files CHANGED or organised. Not for questions about what files say (that's knowledge)."
+        - name: news
+          description: "News digest. Use when the user wants to know what's happening: 'news about X', 'headlines', 'what's new in X today / this week'. Returns 3-5 recent stories with sources. For one specific fact ('who won X?') use research."
+        - name: weather
+          description: "Weather at a named place: now, a given day or part of a day, up to 16 days ahead (temperature, rain, wind). Not for climate or 'best season to visit' questions (that's research)."
   # Free tiers: Argus and research share one NVIDIA key (40 requests/min).
   # Default is 10 parallel children; 2 keeps a burst from hitting the limit.
   max_concurrent_children: 2
