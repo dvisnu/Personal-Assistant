@@ -78,6 +78,10 @@ delegation:
   # Free tiers: Argus and research share one NVIDIA key (40 requests/min).
   # Default is 10 parallel children; 2 keeps a burst from hitting the limit.
   max_concurrent_children: 2
+  # Wait for the specialist inside the turn (one complete answer). Without this, API-server
+  # sessions (the web UI) delegate in the BACKGROUND: delegate_task returns at once, Argus
+  # says "delegated..." and the real answer arrives later as a separate message (Lesson 10.1).
+  gateway_mode: inline
 
 # Our custom look (agents/orchestrator/skin.yaml → skins/argus.yaml)
 display:
