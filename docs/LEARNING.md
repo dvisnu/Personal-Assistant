@@ -772,3 +772,18 @@ The audit log was empty.
   and the undo path were right; only the shape slipped. SOUL follow-up, not a UI bug.
 - Search: Gemini Embedding 2 scores unrelated passages ~0.55-0.67 on the samples, relevant ones
   0.69+. The UI keeps meaning-matches near the best score and above 0.66, else every file "matched".
+
+## Lesson 10.2: The model copies your examples, mistakes included
+
+- Lesson 10.1 said the files agent skipped its Done:/Undo: format "once". That was a guess from
+  one chat. **Measured** (`tests/files_report_eval.py`, 6 cases): 5 of 6 reports were wrong. The
+  file actions were right every time; only the report shape was off.
+- Likely cause: our own SOUL. The rule said "Done: one line per change", but its example was
+  `"Created notes/groceries.md"`, with **no `Done:` label**, and the agent wrote exactly that.
+  When a rule and an example disagree, the example tends to win.
+- Fix, all in `agents/files/SOUL.md`: complete sample replies for each situation (create, add,
+  delete, overwrite, denied); say WHY the format matters ("a program reads it"); say what doesn't
+  belong (summary, file contents); put the format last, the part read just before answering.
+- We changed all four at once, so we know the package works, not which part did the most.
+- The eval grades the agent's own reply and the disk, on throwaway files. It approves only
+  actions on those files. Run it after any change to the files SOUL or its model.
