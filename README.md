@@ -34,6 +34,8 @@ script copies them into the Hermes home folder (`%LOCALAPPDATA%\hermes`).
 | `agents/knowledge/` | **Knowledge agent**: answers from your documents in `storage/` with `file:lines` citations, read-only. Try it: `hermes -p knowledge chat` |
 | `plugins/specialist-guard/` | Blocks any tool a delegated specialist isn't configured for |
 | `plugins/knowledge-base/` | `kb_list` / `kb_search` / `kb_read`: read-only, confined to `storage/` |
+| `web/` | **Web UI** (React + TypeScript + Tailwind): Chat, Files, Knowledge, Agents. Without the backend it runs in demo mode on a copy of the sample files |
+| `web/server.py`, `web/backend/` | **Web UI backend** (FastAPI, 127.0.0.1:8765): files + trash via `fs.py`, search via `kb.py`, chat via Hermes's API server (127.0.0.1:8642) |
 | `scripts/deploy.py` | Applies `agents/` and `plugins/` to Hermes. Run with `--dry-run` first |
 | `scripts/make_sample_kb.py` | Writes made-up test documents into `storage/samples/` |
 | `tests/` | Unit tests (`python -m unittest discover tests`), routing eval, retrieval eval |
@@ -51,6 +53,24 @@ python scripts/deploy.py             # apply (old SOUL.md is backed up)
 ```
 
 Then start a new Hermes session: SOUL and memory are loaded at session start.
+
+## Web UI
+
+One-time setup (needs `API_SERVER_ENABLED=true` and an `API_SERVER_KEY` in Hermes's `.env`):
+
+```powershell
+python -m venv .venv; .venv\Scripts\pip install -r web\requirements.txt
+cd web; npm install
+```
+
+Run (two terminals):
+
+```powershell
+.venv\Scripts\python web\server.py     # backend  -> http://127.0.0.1:8765
+cd web; npm run dev                      # UI       -> http://127.0.0.1:5173
+```
+
+Or `cd web; npm run build` once, then only the backend: it serves the built UI on http://127.0.0.1:8765.
 
 ## Roadmap
 

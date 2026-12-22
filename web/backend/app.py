@@ -1,0 +1,276 @@
+"""HTTP routes for the web UI. Contract: web/src/api/client.ts (liveApi) and types.ts."""
+from __future__ import annotations
+
+import asyncio
+import json
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any, Optional
+
+from fastapi import FastAPI, File, Form, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from pydantic import BaseModel
+
+from . import agents
+from .config import REPO
+from .hermes import Hermes, HermesError
+from .search import Search, usage
+from .storage import Storage
+
+storage = Storage()
+search = Search()
+hermes = Hermes()
+DIST = REPO / "web" / "dist"
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    yield
+    await hermes.close()
+
+
+app = FastAPI(title="Argus web UI", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+
+ALLOWED_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
+
+
+@app.middleware("http")
+async def guard(request: Request, call_next):
+    """This server can change your files, and any web page you visit can send requests to
+    127.0.0.1. So:
+    - Host must be local (stops DNS-rebinding: evil.com resolving to 127.0.0.1);
+    - requests a browser marks as coming from another site are refused;
+    - anything that changes something needs our X-Argus-Client header, which another site
+      can't add without a CORS preflight, and this server answers no preflight.
+    """
+    if request.url.path.startswith("/api/"):
+        host = (request.headers.get("host") or "").rsplit(":", 1)[0]
+        if host not in ALLOWED_HOSTS:
+            return JSONResponse({"error": "bad host"}, status_code=403)
+        if request.headers.get("sec-fetch-site") == "cross-site":
+            return JSONResponse({"error": "cross-site request refused"}, status_code=403)
+        safe_read = request.method == "GET"
+        if not safe_read and request.headers.get("x-argus-client") != "web":
+            return JSONResponse({"error": "missing X-Argus-Client header"}, status_code=403)
+    return await call_next(request)
+
+
+def _status_for(exc: Exception) -> int:
+    if isinstance(exc, FileNotFoundError):
+        return 404
+    if isinstance(exc, FileExistsError):
+        return 409
+    if isinstance(exc, PermissionError):
+        return 403
+    if isinstance(exc, (ValueError, TypeError)):
+        return 400
+    return 500
+
+
+async def errors(_request: Request, exc: Exception):
+    status = getattr(exc, "status", None) or _status_for(exc)
+    msg = str(exc) or type(exc).__name__
+    return JSONResponse({"error": msg[:1].upper() + msg[1:]}, status_code=status)
+
+
+# Expected refusals (bad path, file exists, Hermes down...) are answers, not server crashes.
+for _exc in (ValueError, TypeError, OSError, HermesError):
+    app.add_exception_handler(_exc, errors)
+app.add_exception_handler(Exception, errors)
+
+
+async def run(fn, *args):
+    """File and search work is blocking I/O: keep it off the event loop."""
+    return await asyncio.to_thread(fn, *args)
+
+
+# ---------------------------------------------------------------- status / agents
+
+@app.get("/api/status")
+async def status():
+    ok = await hermes.healthy()
+    return {"mode": "live", "hermes": "connected" if ok else "offline", "model": agents.main_model()}
+
+
+@app.get("/api/agents")
+async def get_agents():
+    return await run(agents.agents)
+
+
+@app.get("/api/guards")
+async def get_guards():
+    return await run(agents.guards)
+
+
+@app.get("/api/skills")
+async def get_skills():
+    return await run(agents.skills)
+
+
+@app.get("/api/budget")
+async def budget():
+    from datetime import timedelta
+    return [
+        {"id": "nvidia", "label": "NVIDIA · tool steps from this UI (estimate)",
+         "used": hermes.steps_last_minute(), "limit": 40, "per": "minute"},
+        {"id": "embed", "label": "Gemini embeddings · from this UI", "used": usage.today("embed"), "limit": 1000, "per": "day"},
+    ]
+
+
+# ---------------------------------------------------------------- files
+
+class WriteBody(BaseModel):
+    path: str
+    content: str
+    mode: str = "create"
+
+
+class PathBody(BaseModel):
+    path: str
+
+
+class MoveBody(BaseModel):
+    source: str
+    destination: str
+
+
+class IdBody(BaseModel):
+    id: str
+
+
+@app.get("/api/files/tree")
+async def tree():
+    return await run(storage.tree)
+
+
+@app.get("/api/files/list")
+async def list_folder(folder: str = ""):
+    return await run(storage.list, folder)
+
+
+@app.get("/api/files/read")
+async def read_file(path: str):
+    return await run(storage.read, path)
+
+
+@app.post("/api/files/write")
+async def write_file(body: WriteBody):
+    return await run(storage.write, body.path, body.content, body.mode)
+
+
+@app.post("/api/files/mkdir")
+async def mkdir(body: PathBody):
+    return await run(storage.mkdir, body.path)
+
+
+@app.post("/api/files/move")
+async def move(body: MoveBody):
+    return await run(storage.move, body.source, body.destination)
+
+
+@app.post("/api/files/delete")
+async def delete(body: PathBody):
+    return await run(storage.delete, body.path)
+
+
+@app.post("/api/files/upload")
+async def upload(folder: str = Form(""), files: list[UploadFile] = File(...)):
+    data = [(f.filename or "upload", await f.read()) for f in files]
+    return await run(storage.upload, folder, data)
+
+
+@app.get("/api/trash")
+async def trash():
+    return await run(storage.trash)
+
+
+@app.post("/api/trash/restore")
+async def restore(body: IdBody):
+    return await run(storage.restore, body.id)
+
+
+@app.post("/api/trash/erase", status_code=204)
+async def erase(body: IdBody):
+    await run(storage.erase, body.id)
+
+
+# ---------------------------------------------------------------- search
+
+@app.get("/api/search")
+async def do_search(q: str, mode: str = "hybrid"):
+    return await run(search.query, q, mode)
+
+
+@app.get("/api/search/status")
+async def search_status():
+    return await run(search.status)
+
+
+@app.post("/api/search/reindex")
+async def reindex():
+    return await run(search.reindex)
+
+
+# ---------------------------------------------------------------- chat (through Hermes)
+
+class MessageBody(BaseModel):
+    text: str
+
+
+class ApprovalBody(BaseModel):
+    approvalId: str
+    choice: str
+
+
+@app.get("/api/chats")
+async def chats():
+    return await hermes.list_chats()
+
+
+@app.post("/api/chats")
+async def new_chat():
+    return await hermes.create_chat()
+
+
+@app.get("/api/chats/{chat_id}/messages")
+async def history(chat_id: str):
+    return await hermes.history(chat_id)
+
+
+@app.post("/api/chats/{chat_id}/messages")
+async def send(chat_id: str, body: MessageBody):
+    text = body.text.strip()
+    if not text:
+        raise ValueError("empty message")
+    return {"runId": await hermes.start_run(chat_id, text)}
+
+
+@app.get("/api/runs/{run_id}/events")
+async def events(run_id: str):
+    async def stream():
+        async for event in hermes.events(run_id):
+            yield f"data: {json.dumps(event)}\n\n"
+    return StreamingResponse(stream(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.post("/api/runs/{run_id}/approval", status_code=204)
+async def approval(run_id: str, body: ApprovalBody):
+    if body.choice not in ("approved", "denied"):
+        raise ValueError("choice must be approved or denied")
+    await hermes.respond(run_id, body.approvalId, body.choice)
+
+
+# ---------------------------------------------------------------- the built UI (npm run build)
+
+@app.get("/{path:path}")
+async def spa(path: str):
+    if path.startswith("api/"):
+        return JSONResponse({"error": "not found"}, status_code=404)
+    target = (DIST / path).resolve()
+    if path and DIST.resolve() in target.parents and target.is_file():
+        return FileResponse(target)
+    index = DIST / "index.html"
+    if index.is_file():
+        return FileResponse(index)
+    return JSONResponse({"error": "UI not built: run `npm run build` in web/, or use `npm run dev`"}, status_code=404)

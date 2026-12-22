@@ -1,0 +1,98 @@
+"""The Agents screen: read from the repo's own agent definitions (agents/*/config.yaml, SOUL.md)."""
+from __future__ import annotations
+
+from pathlib import Path
+
+import yaml
+
+from .config import AGENTS_DIR, SKILLS_DIR
+
+# folder in agents/ -> id the UI uses, plus the words a person needs (not in any config file)
+AGENTS = {
+    "orchestrator": ("argus", "Argus", "orchestrator", "Talks to you, answers simple things itself, hands the rest to a specialist."),
+    "research": ("research", "research", "web only", "Current facts from the web, returned as a short brief with sources."),
+    "knowledge": ("knowledge", "knowledge", "read-only", "Answers from your documents in storage/, citing file and line."),
+    "files": ("files", "files", "storage/ only", "Creates, edits, moves, renames and deletes your files. Deletes go to the trash."),
+}
+TOOLSETS = {
+    "web": ["web_search", "web_extract"],
+    "knowledge": ["kb_list", "kb_search", "kb_read"],
+    "file_ops": ["fs_list", "fs_read", "fs_write", "fs_mkdir", "fs_move", "fs_delete"],
+}
+PROVIDERS = {"nvidia": "NVIDIA", "openrouter": "OpenRouter", "gemini": "Google AI Studio"}
+
+
+def _config(folder: str) -> dict:
+    try:
+        return yaml.safe_load((AGENTS_DIR / folder / "config.yaml").read_text(encoding="utf-8")) or {}
+    except FileNotFoundError:
+        return {}
+
+
+def _model_name(model: str) -> str:
+    m = model.split("/")[-1].removesuffix(":free")
+    pretty = {"nemotron-3-ultra-550b-a55b": "Nemotron 3 Ultra", "gemini-3.5-flash-lite": "Gemini 3.5 Flash Lite"}
+    return pretty.get(m, m)
+
+
+def agents() -> list[dict]:
+    out = []
+    for folder, (aid, name, subtitle, job) in AGENTS.items():
+        cfg = _config(folder)
+        models = []
+        main = cfg.get("model") or {}
+        if main.get("default"):
+            models.append(f"{_model_name(main['default'])} · {PROVIDERS.get(main.get('provider'), main.get('provider'))}")
+        for fb in cfg.get("fallback_providers") or []:
+            models.append(f"{_model_name(fb.get('model', '?'))} · {PROVIDERS.get(fb.get('provider'), fb.get('provider'))}")
+        toolsets = ((cfg.get("platform_toolsets") or {}).get("cli")) or []
+        if toolsets:
+            tools = [t for ts in toolsets for t in TOOLSETS.get(ts, [ts])]
+        else:  # Argus: Hermes's default tools, plus delegation
+            tools = ["delegate_task", "terminal", "memory", "skills", "web"]
+        soul_path = AGENTS_DIR / folder / "SOUL.md"
+        out.append({
+            "id": aid, "name": name, "subtitle": subtitle, "job": job, "models": models, "tools": tools,
+            "soulPath": soul_path.relative_to(AGENTS_DIR.parent).as_posix(),
+            "soul": soul_path.read_text(encoding="utf-8") if soul_path.exists() else "(no SOUL.md)",
+        })
+    return out
+
+
+def guards() -> list[dict]:
+    """Each guard is 'active' only if the config that turns it on is really there."""
+    enabled = {f: set(((_config(f).get("plugins") or {}).get("enabled")) or []) for f in AGENTS}
+    specialists = [f for f in AGENTS if f != "orchestrator"]
+    argus = _config("orchestrator")
+    fo = (((argus.get("plugins") or {}).get("entries") or {}).get("file-ops") or {}).get("settings") or {}
+    return [
+        {"name": "Specialist guard", "description": "A specialist can only use its own tools.",
+         "active": all("specialist-guard" in enabled[f] for f in specialists)},
+        {"name": "Sandbox", "description": "Knowledge and files can't reach outside storage/ or into the trash.",
+         "active": "knowledge-base" in enabled["knowledge"] and "file-ops" in enabled["files"]},
+        {"name": "Approval", "description": "Delete and overwrite wait for your yes. With nobody there, they're blocked.",
+         "active": "file-ops" in enabled["files"] and ((_config("files").get("approvals") or {}).get("mode") == "manual")},
+        {"name": "Side-door guard", "description": "Argus's terminal can't touch storage/: changes go through files.",
+         "active": "file-ops" in enabled["orchestrator"] and fo.get("delegate_to") == "files"},
+        {"name": "Trash", "description": "Nothing is erased until you erase it.", "active": True},
+    ]
+
+
+def skills() -> list[dict]:
+    out = []
+    for path in sorted(SKILLS_DIR.glob("*/*/SKILL.md")):
+        text = path.read_text(encoding="utf-8")
+        meta: dict = {}
+        if text.startswith("---"):
+            try:
+                meta = yaml.safe_load(text.split("---", 2)[1]) or {}
+            except yaml.YAMLError:
+                meta = {}
+        desc = str(meta.get("description") or "").strip()
+        out.append({"name": meta.get("name") or path.parent.name, "description": desc[:240]})
+    return out
+
+
+def main_model() -> str:
+    cfg = _config("orchestrator").get("model") or {}
+    return f"{_model_name(cfg.get('default', '?')).lower().replace(' ', '-')} · {PROVIDERS.get(cfg.get('provider'), cfg.get('provider'))}"

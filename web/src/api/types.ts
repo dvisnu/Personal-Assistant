@@ -1,0 +1,181 @@
+// The contract between the UI and its backend (web/server.py, next step).
+// Shapes follow what the Python code already returns (plugins/file-ops/fs.py,
+// plugins/knowledge-base/kb.py) and Hermes's Runs API events, simplified.
+
+export type AgentId = "argus" | "research" | "knowledge" | "files";
+
+// ---------- Files (storage/) ----------
+
+export type FileKind = "md" | "txt" | "docx" | "pdf" | "other";
+
+export interface FileEntry {
+  path: string; // relative to storage/, forward slashes: "samples/travel/passport.txt"
+  name: string;
+  type: "file" | "folder";
+  kind: FileKind;
+  size: number; // bytes (folders: number of items)
+  modified: string; // ISO time
+}
+
+export interface FolderNode {
+  path: string; // "" = storage root
+  name: string;
+  children: FolderNode[];
+}
+
+export interface FileContent {
+  path: string;
+  lines: string[]; // plain text (.docx/.pdf: extracted text)
+  editable: boolean; // .md/.txt/.docx can be written; .pdf cannot
+}
+
+export interface TrashItem {
+  id: string; // trash slot + path: "2026-12-17_091842/_spike/old-note.md"
+  originalPath: string;
+  type: "file" | "folder";
+  reason: "deleted" | "replaced"; // replaced = previous version of an overwrite
+  deletedAt: string;
+  size: number;
+}
+
+export interface DeleteResult {
+  deleted: string;
+  trash: string;
+}
+
+// ---------- Knowledge search ----------
+
+export type SearchMode = "hybrid" | "keyword" | "meaning";
+
+export interface SearchHit {
+  path: string;
+  line: number; // first line of the passage
+  endLine: number;
+  text: string;
+  matchedBy: "keyword" | "meaning" | "both";
+  terms: string[]; // words that matched (keyword side)
+  score: number;
+  injectionWarning: boolean; // passage contains instructions aimed at AI assistants
+}
+
+export interface IndexStatus {
+  documents: number;
+  passages: number;
+  fileTypes: string[];
+  embeddings: string; // "Gemini Embedding 2, cached"
+  lastIndexed: string | null;
+}
+
+// ---------- Agents ----------
+
+export interface AgentInfo {
+  id: AgentId;
+  name: string;
+  subtitle: string;
+  job: string;
+  models: string[]; // first = main, rest = fallbacks in order
+  tools: string[];
+  soulPath: string;
+  soul: string; // full SOUL.md text
+}
+
+export interface BudgetLine {
+  id: string;
+  label: string;
+  used: number;
+  limit: number;
+  per: "minute" | "day";
+}
+
+export interface Guard {
+  name: string;
+  description: string;
+  active: boolean;
+}
+
+export interface Skill {
+  name: string;
+  description: string;
+}
+
+export interface SystemStatus {
+  mode: "live" | "demo";
+  hermes: "connected" | "offline";
+  model: string;
+}
+
+// ---------- Chat ----------
+
+export interface Citation {
+  path: string;
+  line: number;
+}
+
+export interface FileReport {
+  done: string[];
+  notDone: string[];
+  undo?: string;
+}
+
+export interface TraceStep {
+  id: string;
+  agent: AgentId;
+  tool: string;
+  preview: string;
+  status: "running" | "done" | "error" | "waiting";
+  durationMs?: number;
+}
+
+export interface Delegation {
+  agent: Exclude<AgentId, "argus">;
+  steps: number;
+  durationMs?: number;
+  status: "running" | "waiting" | "done" | "failed";
+}
+
+export interface ApprovalRequest {
+  id: string;
+  agent: AgentId;
+  action: "delete" | "overwrite";
+  path: string;
+  detail: string;
+}
+
+export interface UserMessage {
+  id: string;
+  role: "user";
+  text: string;
+  at: string;
+}
+
+export interface AssistantMessage {
+  id: string;
+  role: "assistant";
+  at: string;
+  status: "thinking" | "streaming" | "done" | "error";
+  text: string;
+  delegation?: Delegation;
+  citations?: Citation[];
+  report?: FileReport;
+  approval?: ApprovalRequest & { state: "pending" | "approved" | "denied" };
+}
+
+export type Message = UserMessage | AssistantMessage;
+
+export interface ChatSummary {
+  id: string;
+  title: string;
+  updated: string;
+}
+
+/** Events streamed while Argus works on one message (a "run"). */
+export type RunEvent =
+  | { type: "delegation.start"; agent: Delegation["agent"]; goal: string }
+  | { type: "tool.started"; step: TraceStep }
+  | { type: "tool.completed"; stepId: string; status: "done" | "error"; durationMs: number }
+  | { type: "approval.request"; approval: ApprovalRequest }
+  | { type: "approval.resolved"; approvalId: string; choice: "approved" | "denied" }
+  | { type: "delegation.complete"; agent: Delegation["agent"]; steps: number; durationMs: number; ok: boolean }
+  | { type: "message.delta"; text: string }
+  | { type: "run.completed"; text: string; citations?: Citation[]; report?: FileReport }
+  | { type: "run.failed"; error: string };

@@ -1,0 +1,82 @@
+@import "tailwindcss";
+
+/* Design tokens from the approved canvas (Argus web UI). Tailwind v4 turns each
+   --color-* / --font-* here into utilities: bg-ink, text-muted, font-display, ... */
+@theme {
+  --font-sans: "Inter Variable", system-ui, sans-serif;
+  --font-display: "Space Grotesk", "Inter Variable", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --color-ground: #f4f5f7;
+  --color-surface: #ffffff;
+  --color-subtle: #fafafb;
+  --color-line: #e3e5ea;
+  --color-line-soft: #eef0f3;
+  --color-control: #d5d8de;
+  --color-ink: #16181d;
+  --color-body: #374151;
+  --color-muted: #5b6270;
+  --color-faint: #6b7280;
+
+  --color-rail: #15171c;
+  --color-rail-raised: #262a33;
+  --color-rail-hover: #22262e;
+  --color-rail-line: #2a2e37;
+  --color-rail-text: #c9cdd5;
+
+  --color-accent: #1d4ed8;
+  --color-accent-strong: #1e3a8a;
+
+  /* One colour per agent (text on its tint passes 4.5:1). */
+  --color-research: #1e40af;
+  --color-research-tint: #e8eefd;
+  --color-knowledge: #0f5f58;
+  --color-knowledge-tint: #e3f4f1;
+  --color-knowledge-solid: #0f766e;
+  --color-files: #8a3f06;
+  --color-files-tint: #fdf0e3;
+  --color-argus: #16181d;
+  --color-argus-tint: #eceef2;
+
+  --color-warn-line: #f2c894;
+  --color-warn-bg: #fffaf3;
+  --color-danger: #9a3412;
+  --color-ok: #34d399;
+
+  --animate-rise: rise 180ms ease-out;
+  --animate-fade: fade 160ms ease-out;
+  --animate-pulse-dot: pulse-dot 1.4s ease-in-out infinite;
+
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes fade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes pulse-dot {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+  }
+}
+
+@layer base {
+  html, body, #root { height: 100%; }
+  body {
+    @apply bg-ground font-sans text-[14px] leading-normal text-ink antialiased;
+  }
+  :focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; }
+  button:not(:disabled), [role="button"]:not([aria-disabled="true"]) { cursor: pointer; }
+  ::selection { background: #dbe4fd; }
+  dialog::backdrop { background: rgb(21 23 28 / 0.45); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

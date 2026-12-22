@@ -15,6 +15,7 @@ Safety rules, enforced here in code (not in a prompt):
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -29,6 +30,7 @@ TEXT_EXTENSIONS = frozenset({".md", ".txt"})
 WRITABLE_EXTENSIONS = TEXT_EXTENSIONS | {".docx"}
 READABLE_EXTENSIONS = TEXT_EXTENSIONS | {".docx", ".pdf"}
 TRASH = ".trash"
+TRASH_MANIFEST = ".item.json"  # inside each .trash/<slot>/: what was trashed, and why
 MAX_WRITE_CHARS = 1_000_000
 MAX_READ_BYTES = 20 * 1024 * 1024
 MAX_LIST_ENTRIES = 500
@@ -135,13 +137,21 @@ class FileStore:
         return slot
 
     def _to_trash(self, path: Path, *, copy: bool = False) -> str:
-        """Move (or copy) `path` into the trash, keeping its relative path. Returns where."""
-        target = self._trash_slot() / path.relative_to(self.root)
+        """Move (or copy) `path` into the trash, keeping its relative path. Returns where.
+
+        Each slot also gets a small manifest (.item.json) saying what went in and why, so the
+        user (web UI) can restore it to the right place: a folder chain alone can't tell
+        "deleted folder a/b" from "deleted folder a/b/c"."""
+        slot = self._trash_slot()
+        target = slot / path.relative_to(self.root)
         target.parent.mkdir(parents=True, exist_ok=True)
+        manifest = {"path": self.rel(path), "type": "folder" if path.is_dir() else "file",
+                    "reason": "replaced" if copy else "deleted", "at": self.now().isoformat()}
         if copy:
             shutil.copy2(path, target)
         else:
             shutil.move(str(path), str(target))
+        (slot / TRASH_MANIFEST).write_text(json.dumps(manifest), encoding="utf-8")
         return target.relative_to(self.root).as_posix()
 
     def _atomic_write(self, path: Path, write: Callable[[Path], None]) -> None:

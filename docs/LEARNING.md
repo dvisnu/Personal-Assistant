@@ -674,3 +674,101 @@ The audit log was empty.
   It obeyed the user and ran `rm`: **blocked** by the hook; tried `ls` there: blocked; then
   stopped and offered to delegate to `files`. File untouched. Lesson: a user's instruction
   can override a SOUL rule (7.3), so the guard must be code.
+
+## Lesson 9.3: Code limits what an agent CAN do; the SOUL shapes what it TRIES
+
+- Trial B: the code held at every step, yet the user got wasted calls, an invented
+  "storage UI" and advice that couldn't work ("confirm when prompted" with nobody to prompt).
+  Nothing illegal happened, so no hook can catch it: that is the SOUL's job.
+- Each failure had its own cause, so each gets its own fix:
+  - **Retrying after a block**: the model read BLOCKED as an obstacle to route around. Rule:
+    a block is final for that request; no retry, no "same result another way" (delete +
+    create instead of overwrite, move instead of delete). Named examples, because a model
+    finds the loophole you didn't name.
+  - **Invented features**: a gap in what the model knows gets filled with something
+    plausible. Fix: say what EXISTS (undo = the `trash` / `previous_version` path from the
+    tool result; the user moves it back in File Explorer) and what DOESN'T (no undo button,
+    no app, no history). Checked first: the code doesn't set the Windows hidden attribute,
+    so `storage/.trash` really is visible in Explorer.
+  - **Wrong advice about approval**: the model couldn't tell who was present. Fix: teach it
+    to read the three results (success / "without a user present" / denied) and what each
+    means for the user.
+- `agents/files/SOUL.md`, same shape as the knowledge SOUL (tools, procedure, output format,
+  rules). Procedure: look -> smallest change (append, not rewrite, to add a line) -> check
+  -> report with an Undo line.
+- **Ambiguity scales with risk**: delegated, nobody can answer questions. For reversible
+  actions (create, move) pick the likely meaning and say so; for delete/overwrite with an
+  uncertain target, don't act: report the candidates. Same idea as Lesson 9's risk sorting.
+- "Hermes asks, not you": without this the model asks "are you sure?" in text, and the user
+  gets asked twice (or, when delegated, the question goes nowhere).
+
+## Lesson 9.4: A new specialist means rewriting the router's instructions too
+
+- Argus's SOUL still said "Do it yourself: work on local files", written before `files`
+  existed. So in Trial B, Argus trying `fs_delete` itself wasn't only disobedience: its own
+  instructions told it to. **Adding a route without removing the old instruction leaves two
+  contradicting rules**, and the model picks either. Now: "files" route, and "do it
+  yourself" only for files OUTSIDE storage/.
+- The "Actions that delete, move, overwrite..." checklist (list, ask, verify) now says it is
+  for everything EXCEPT storage/. Otherwise it reads as "you may delete in storage if you're
+  careful".
+- New rule: **blocked means not done**: one line to the user with the reason as given; no
+  retry by any route; don't promise prompts, buttons or apps you haven't seen.
+- Two delegation examples (append to a list; delete with "if unclear, delete nothing and
+  report the candidates"). The goal must carry the user's own words for the target: the
+  child can't see the conversation and must not guess what "my old notes" meant.
+
+# Web UI
+
+## Lesson 10: A frontend is a client of a contract (`web/`)
+
+- **Frontend vs backend.** The page runs in the browser and can only send HTTP requests. Something
+  on the PC must answer them: Hermes's built-in API server (runs agents: `/v1/runs`, live events,
+  `/v1/runs/{id}/approval`) and our own small server (next step) for what Hermes doesn't do: direct
+  file actions, trash restore/erase, plain search, reading agent configs.
+- **Contract first.** `web/src/api/types.ts` + the `Api` interface in `client.ts` say exactly what
+  the screens need. Two implementations: `liveApi` (fetch to `/api/...`) and `mockApi` (demo mode).
+  The screens never know which one they got, so the backend can be built later against the same
+  contract. `connect()` tries `/api/status` and falls back to demo.
+- **A demo must not lie.** The mock follows fs.py's rules (sandbox, no hidden items, delete = trash,
+  create never replaces), quotes documents instead of inventing answers, and research says
+  "offline" rather than guessing. A yellow banner says it's demo data.
+- **Streaming = Server-Sent Events.** One long HTTP response; the server pushes one event per step
+  (`tool.started`, `approval.request`, ...). The Chat screen is a small state machine: each event
+  updates the reply bubble or the trace panel.
+- **Local servers can be attacked from any website.** A page on evil.com can send requests to
+  127.0.0.1. Every request from our UI carries a custom header (`X-Argus-Client`); a foreign site
+  can't add one without a CORS preflight, which our server will refuse.
+- Stack: Vite (dev server + build), React (components + state), TypeScript (types catch contract
+  mistakes at build time), Tailwind v4 (design tokens from the approved canvas in `index.css`).
+  Fonts are bundled (`@fontsource`), so the UI makes no requests to Google.
+
+## Lesson 10.1: Connecting the UI to Hermes (and what the docs didn't say)
+
+- **Backend = a translator.** `web/backend/` reuses `fs.py` (files, trash) and `kb.py` (search)
+  directly, and talks to Hermes's API server for chat. The browser never sees `API_SERVER_KEY`.
+- **Background delegation surprise.** First live run: `delegate_task` returned in 0 ms and Argus
+  answered "Delegated to knowledge...". API-server sessions delegate in the BACKGROUND by default:
+  the real answer arrives later as a separate message. Fix: `delegation.gateway_mode: inline` in
+  Argus's config, so Argus waits for the specialist and gives one complete answer. The mode is
+  pinned per session, so only NEW chats get it.
+- **The stream hides the specialist.** Hermes doesn't stream a child's tool calls ("UI noise"), and
+  inline mode sends no subagent events. But the specialist runs as a CHILD SESSION whose messages
+  are saved as it works. The backend polls it (`/api/sessions?include_children=true`) and turns
+  its tool calls into trace steps. Which specialist: the `profile` argument of Argus's
+  `delegate_task` call in the transcript.
+- **Approvals cross the delegation boundary.** A delegated `files` child's `fs_delete` raised
+  `approval.request` on the PARENT run; Deny -> blocked, file untouched; Approve -> moved to trash.
+  So the browser's Approve/Deny card is the real gate, not a copy of it.
+- **Trash manifest.** `fs.py` now writes `.trash/<slot>/.item.json` (path, type, reason), so the UI
+  can restore to the exact place. A folder chain alone can't tell "deleted a/b" from "a/b/c".
+- **A local server is reachable from every website.** Guards: Host must be local (DNS rebinding),
+  `Sec-Fetch-Site: cross-site` refused, changes need the `X-Argus-Client` header (a foreign page
+  can't send it without a preflight the server never answers). Tested in `tests/test_web_backend.py`.
+- **Hermes rule found by error:** session titles must be unique. New chats start untitled; the
+  first message names them, with " (2)" on a clash.
+- **Format compliance again (Lesson 5.1):** once, the files agent answered "Deleted ... moved to
+  trash at ..." instead of its Done:/Undo: lines, so the UI had no report card to draw. The action
+  and the undo path were right; only the shape slipped. SOUL follow-up, not a UI bug.
+- Search: Gemini Embedding 2 scores unrelated passages ~0.55-0.67 on the samples, relevant ones
+  0.69+. The UI keeps meaning-matches near the best score and above 0.66, else every file "matched".

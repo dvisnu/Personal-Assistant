@@ -1,0 +1,179 @@
+"""Web UI backend (web/backend): trash restore/erase, uploads, the request guard, and the
+translation of Hermes run events. Run: .venv\\Scripts\\python -m unittest tests.test_web_backend
+(needs web/requirements.txt installed)."""
+from __future__ import annotations
+
+import asyncio
+import sys
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+
+WEB = Path(__file__).resolve().parent.parent / "web"
+sys.path.insert(0, str(WEB))
+
+from backend import hermes as H  # noqa: E402
+from backend.storage import Storage  # noqa: E402
+
+
+class StorageTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.s = Storage(self.root)
+        times = iter(datetime(2026, 12, 17, 9, 0, s) for s in range(60))
+        self.s.store.now = lambda: next(times)
+        (self.root / "notes").mkdir()
+        (self.root / "notes" / "a.md").write_text("keep me", encoding="utf-8")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_delete_then_restore_puts_it_back(self):
+        self.s.delete("notes/a.md")
+        self.assertFalse((self.root / "notes/a.md").exists())
+        [item] = self.s.trash()
+        self.assertEqual((item["originalPath"], item["reason"], item["type"]), ("notes/a.md", "deleted", "file"))
+        self.s.restore(item["id"])
+        self.assertEqual((self.root / "notes/a.md").read_text(encoding="utf-8"), "keep me")
+        self.assertEqual(self.s.trash(), [])
+
+    def test_restore_never_replaces_a_new_file(self):
+        self.s.delete("notes/a.md")
+        (self.root / "notes/a.md").write_text("new", encoding="utf-8")
+        [item] = self.s.trash()
+        with self.assertRaises(FileExistsError):
+            self.s.restore(item["id"])
+        self.assertEqual((self.root / "notes/a.md").read_text(encoding="utf-8"), "new")
+
+    def test_overwrite_keeps_previous_version_as_replaced(self):
+        self.s.write("notes/a.md", "v2", "overwrite")
+        [item] = self.s.trash()
+        self.assertEqual(item["reason"], "replaced")
+
+    def test_folder_restore_and_erase(self):
+        (self.root / "notes" / "sub").mkdir()
+        (self.root / "notes" / "sub" / "b.md").write_text("b", encoding="utf-8")
+        self.s.delete("notes")
+        [item] = self.s.trash()
+        self.assertEqual((item["originalPath"], item["type"]), ("notes", "folder"))
+        self.s.erase(item["id"])
+        self.assertEqual(self.s.trash(), [])
+        self.assertFalse((self.root / "notes").exists())
+
+    def test_trash_ids_cannot_escape(self):
+        for bad in ("..", "../notes", "2026-12-17_090000/../../x", "notes", ""):
+            with self.assertRaises((ValueError, FileNotFoundError)):
+                self.s.erase(bad)
+        self.assertTrue((self.root / "notes/a.md").exists())
+
+    def test_old_trash_slot_without_manifest_is_still_listed(self):
+        old = self.root / ".trash" / "2026-01-01_000000" / "x" / "y.md"
+        old.parent.mkdir(parents=True)
+        old.write_text("old", encoding="utf-8")
+        [item] = self.s.trash()
+        self.assertEqual(item["originalPath"], "x/y.md")
+
+    def test_upload_rules(self):
+        self.s.upload("notes", [("b.txt", b"hello")])
+        self.assertTrue((self.root / "notes/b.txt").exists())
+        with self.assertRaises(FileExistsError):
+            self.s.upload("notes", [("a.md", b"x")])
+        with self.assertRaises(ValueError):
+            self.s.upload("notes", [("run.exe", b"x")])
+        with self.assertRaises(ValueError):
+            self.s.upload("notes", [(".env.md", b"x")])
+        with self.assertRaises(ValueError):
+            self.s.upload("../", [("c.md", b"x")])
+        # all or nothing: one bad file means none are written
+        with self.assertRaises(ValueError):
+            self.s.upload("notes", [("ok.md", b"x"), ("bad.exe", b"x")])
+        self.assertFalse((self.root / "notes/ok.md").exists())
+
+    def test_hidden_and_outside_are_refused(self):
+        for bad in ("../x", ".trash", "C:/Windows", "notes/../../x"):
+            with self.assertRaises((ValueError, FileNotFoundError)):
+                self.s.list(bad)
+
+    def test_move_never_goes_into_an_existing_folder_silently(self):
+        (self.root / "other").mkdir()
+        with self.assertRaises(FileExistsError):
+            self.s.move("notes/a.md", "other")
+        self.assertEqual(self.s.move("notes/a.md", "other/a.md")["path"], "other/a.md")
+
+
+class GuardTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from fastapi.testclient import TestClient
+        from backend import app as A
+        cls.c = TestClient(A.app, base_url="http://127.0.0.1:8765")
+
+    def test_changes_need_our_header(self):
+        r = self.c.post("/api/files/mkdir", json={"path": "zz-should-not-exist"})
+        self.assertEqual(r.status_code, 403)
+
+    def test_cross_site_and_foreign_host_refused(self):
+        r = self.c.post("/api/files/mkdir", json={"path": "zz"}, headers={"X-Argus-Client": "web", "Sec-Fetch-Site": "cross-site"})
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(self.c.get("/api/agents", headers={"host": "evil.example:8765"}).status_code, 403)
+
+    def test_refusals_are_json_errors(self):
+        r = self.c.get("/api/files/list", params={"folder": "../"})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("outside", r.json()["error"])
+
+
+class TranslateTest(unittest.TestCase):
+    def setUp(self):
+        self.h = H.Hermes("http://127.0.0.1:1")
+        self.run = H.Run(run_id="r1", chat_id="c1")
+
+    def feed(self, *events):
+        for e in events:
+            self.h._translate(self.run, e)
+        return self.run.events
+
+    def test_delegation_to_files_with_approval_and_report(self):
+        out = self.feed(
+            {"event": "tool.started", "tool": "delegate_task", "preview": "profile=files goal=Delete...", "tool_call_id": "t1"},
+            {"event": "approval.request", "prompt_id": "p9", "description": "move file '_spike/old-note.md' to the trash (storage/.trash, recoverable)"},
+            {"event": "subagent.complete", "status": "completed", "duration": 7.5},
+            {"event": "tool.completed", "tool": "delegate_task", "duration": 8.0, "error": False, "tool_call_id": "t1"},
+            {"event": "run.completed", "output": "Done: Deleted _spike/old-note.md\nUndo: .trash/2026-12-17_091842/_spike/old-note.md"},
+        )
+        types = [e["type"] for e in out]
+        self.assertEqual(types, ["tool.started", "delegation.start", "approval.request", "delegation.complete", "tool.completed", "run.completed"])
+        ap = out[2]["approval"]
+        self.assertEqual((ap["id"], ap["agent"], ap["action"], ap["path"]), ("p9", "files", "delete", "_spike/old-note.md"))
+        final = out[-1]
+        self.assertEqual(final["report"]["done"], ["Deleted _spike/old-note.md"])
+        self.assertTrue(final["report"]["undo"].startswith(".trash/"))
+        self.assertTrue(self.run.done)
+
+    def test_blocked_tool_is_an_error_step(self):
+        out = self.feed({"event": "tool.started", "tool": "fs_delete", "preview": "x", "tool_call_id": "a"},
+                        {"event": "tool.completed", "tool": "fs_delete", "preview": "BLOCKED: requires approval", "tool_call_id": "a"})
+        self.assertEqual(out[-1]["status"], "error")
+
+    def test_knowledge_citations(self):
+        out = self.feed({"event": "message.delta", "delta": "Expires 9 August 2028 "},
+                        {"event": "run.completed", "output": "Expires 9 August 2028 (samples/travel/passport.txt:5-5)."})
+        self.assertEqual(out[-1]["citations"], [{"path": "samples/travel/passport.txt", "line": 5}])
+
+    def test_failure_ends_the_run(self):
+        out = self.feed({"event": "run.failed", "error": "rate limited"})
+        self.assertEqual(out[-1], {"type": "run.failed", "error": "rate limited"})
+
+    def test_events_replay_then_end(self):
+        self.h.runs["r1"] = self.run
+        self.feed({"event": "message.delta", "delta": "hi"}, {"event": "run.completed", "output": "hi"})
+
+        async def collect():
+            return [e async for e in self.h.events("r1")]
+        self.assertEqual([e["type"] for e in asyncio.run(collect())], ["message.delta", "run.completed"])
+
+
+if __name__ == "__main__":
+    unittest.main()
