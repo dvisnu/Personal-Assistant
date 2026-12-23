@@ -296,7 +296,7 @@ const AGENTS: AgentInfo[] = [
     models: ["Gemini 3.5 Flash Lite · Google AI Studio", "Nemotron 3 Ultra · NVIDIA"], tools: ["weather_forecast"],
     soulPath: "agents/weather/SOUL.md", soul: SOULS.weather },
   { id: "drive", name: "drive", subtitle: "asks before changes", job: "Finds and reads files in your Google Drive, saves new ones, edits, organises and trashes them, backs up storage and reports what could be cleaned up. Asks before every change.",
-    models: ["Nemotron 3 Ultra · NVIDIA", "Nemotron 3 Ultra · OpenRouter"], tools: ["drive_search", "drive_read", "drive_report", "drive_create", "drive_trash", "drive_move", "drive_copy", "drive_edit_doc", "drive_edit_sheet", "drive_backup"],
+    models: ["Nemotron 3 Ultra · NVIDIA", "Nemotron 3 Ultra · OpenRouter"], tools: ["drive_search", "drive_read", "drive_report", "drive_create", "drive_create_folder", "drive_trash", "drive_restore", "drive_move", "drive_copy", "drive_edit_doc", "drive_edit_sheet", "drive_backup"],
     soulPath: "agents/drive/SOUL.md", soul: SOULS.drive },
 ];
 

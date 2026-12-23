@@ -31,7 +31,7 @@ MAX_WORDS, MAX_RESULTS, MAX_CHARS, SNIPPET = 6, 25, 12_000, 300
 
 
 def build_query(words: str = "", kind: str = "", days: Optional[int] = None, folder_id: str = "",
-                now: Optional[datetime] = None, inside: str = "") -> str:
+                now: Optional[datetime] = None, inside: str = "", in_trash: bool = False) -> str:
     parts = []
     for word in words.split()[:MAX_WORDS]:
         parts.append(f"(title contains {quote(word)} or fullText contains {quote(word)})")
@@ -52,7 +52,7 @@ def build_query(words: str = "", kind: str = "", days: Optional[int] = None, fol
         parts.append(f"{quote(inside)} in ancestors")
     if kind != "folder" and not folder_id:
         parts.append(f"mimeType != {quote(KINDS['folder'][0])}")
-    return " and ".join(parts + ["trashed = false"])
+    return " and ".join(parts + [f"trashed = {'true' if in_trash else 'false'}"])
 
 
 def _item(f: dict) -> dict:
@@ -64,15 +64,15 @@ def _item(f: dict) -> dict:
 
 
 def search(gws: Gws, words: str = "", kind: str = "", days: Optional[int] = None, folder_id: str = "",
-           limit: int = 10, page: str = "", inside: str = "", seen=None) -> dict:
-    query = build_query(words, kind, days, folder_id, inside=inside)
+           limit: int = 10, page: str = "", inside: str = "", seen=None, in_trash: bool = False) -> dict:
+    query = build_query(words, kind, days, folder_id, inside=inside, in_trash=in_trash)
     answer = gws.call("drive", "search_files", query=query, pageSize=max(1, min(int(limit), MAX_RESULTS)),
                       orderBy=None if words.strip() else "modifiedTime desc", pageToken=page or None,
                       excludeContentSnippets=not words.strip())  # a plain list needs no text from the files
     files = [_item(f) for f in answer.get("files") or []]
     for f in (answer.get("files") or []) if seen is not None else []:
         seen.add(f)
-    result = {"files": files, "count": len(files)}
+    result = {"files": files, "count": len(files), **({"these_are_in_the_trash": True} if in_trash else {})}
     if len(words.split()) > MAX_WORDS:
         result["ignored_words"] = words.split()[MAX_WORDS:]
     if answer.get("nextPageToken"):

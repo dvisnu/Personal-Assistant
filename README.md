@@ -35,12 +35,12 @@ script copies them into the Hermes home folder (`%LOCALAPPDATA%\hermes`).
 | `agents/files/` | **File agent**: creates, edits, moves and deletes files in `storage/` (deletes go to the trash). Try it: `hermes -p files chat` |
 | `agents/news/` | **News agent**: digest of recent news on a topic, each story marked (read) or (headline only). Try it: `hermes -p news chat` |
 | `agents/weather/` | **Weather agent**: now and up to 16 days ahead for a named place. Try it: `hermes -p weather chat` |
-| `agents/drive/` | **Drive agent**: finds and reads files in your Google Drive and reports what could be cleaned up (no prompt for reading); saves, edits, copies, moves, renames and trashes files, and backs up `storage/` (asks every time). Try it: `hermes -p drive chat` |
+| `agents/drive/` | **Drive agent**: finds and reads files in your Google Drive and reports what could be cleaned up (no prompt for reading); saves, edits, copies, moves, renames, trashes and restores files, makes folders, and backs up `storage/` (asks once per request). Try it: `hermes -p drive chat` |
 | `plugins/specialist-guard/` | Blocks any tool a delegated specialist isn't configured for |
 | `plugins/knowledge-base/` | `kb_list` / `kb_search` / `kb_read`: read-only, confined to `storage/` |
 | `plugins/news-feed/` | `news_headlines`: recent headlines from Google News RSS (no key; personal use) |
 | `plugins/weather/` | `weather_forecast`: Open-Meteo forecast (no key) |
-| `plugins/drive/` | `drive_search` / `drive_read` / `drive_report` / `drive_create` and tools to trash, move, copy, edit and back up, through Google's `gwscli`, with a permission prompt for every change; also the fixed `Argus/` folders and the guard that stops Argus's terminal from using Drive unasked |
+| `plugins/drive/` | `drive_search` / `drive_read` / `drive_report` / `drive_create` and tools to make folders, trash, restore, move, copy, edit and back up, through Google's `gwscli`, with one permission prompt per request that changes something; also the fixed `Argus/` folders and the guard that stops Argus's terminal from using Drive unasked |
 | `web/` | **Web UI** (React + TypeScript + Tailwind): Chat, Files, Knowledge, Agents, Connections. Without the backend it runs in demo mode on a copy of the sample files |
 | `web/server.py`, `web/backend/` | **Web UI backend** (FastAPI, 127.0.0.1:8765): files + trash via `fs.py`, search via `kb.py`, chat via Hermes's API server (127.0.0.1:8642) |
 | `scripts/deploy.py` | Applies `agents/` and `plugins/` to Hermes. Run with `--dry-run` first |

@@ -964,3 +964,20 @@ The audit log was empty.
   read it as "all of Drive", searched a small corner, and reported "nothing in your Drive". It is now
   called `argus`, and a search limited to one place says in its result what it did NOT search. A
   wrong "not found" is worse than an error, because nothing looks broken.
+
+## Lesson 17: One yes per task, many files at once, folders and restore
+
+- **User decision (replaces "every change asks"):** one yes covers every change in one request. Your
+  next message asks again. How it works: the first change shows the card; when its tool really runs,
+  that proves the yes, and `permission.py` remembers it for this session and this turn only.
+- **What we gave up, and what still protects you.** You no longer see each later change before it
+  happens. So the card says that it covers the whole request, one yes ends after an hour or 200
+  files, a no still ends the request, and deleted files stay in the trash for 30 days.
+- **Batches.** `file_ids` takes up to 50 files: one card with the list, and one slow model call
+  instead of 50. If one file is wrong before the card, nothing runs, so the card always shows the
+  true list. If one fails afterwards, the rest continue and the failure is reported by name.
+- **When the tool can't do it, say what you do instead.** Google's gwscli has no "untrash" for
+  Drive. `restore.py` copies the file out of the trash into its old folder, and the card says what
+  that means: a new link, no version history, and the original stays in the trash.
+- **Your own folders:** the agent finds a folder by search and passes its id. It never types a path,
+  so it can't save into a folder that only sounds right.

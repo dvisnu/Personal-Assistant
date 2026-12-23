@@ -1,7 +1,8 @@
-"""Create new files in the user's Google Drive, only inside the fixed Argus/ folders.
+"""Create new files in the user's Google Drive: in an Argus/ folder, or in a folder of the user's own.
 
-Only CREATES: nothing here can change, replace or delete a file. The agent picks a folder by key
-("research"), so the permission prompt can name the exact place before Drive is contacted.
+Only CREATES: nothing here can change, replace or delete a file. The agent picks an Argus folder by
+key ("research"), or gives the id of a folder that a search showed (never a typed path), so the
+permission prompt can name the exact place before Drive is contacted.
 Text is written as Markdown (or CSV) and Google turns it into a Doc (or Sheet).
 """
 from __future__ import annotations
@@ -49,8 +50,16 @@ def refuse_same_name(gws: Gws, parent: str, title: str, where: str) -> None:
                          "Report this; only use another name if the user asked for one")
 
 
-def plan(args: dict) -> dict:
-    """Check the request before anyone is asked. Raises ValueError with a reason the model can fix."""
+def usable_folder(gws: Gws, folder_id: str, name: str) -> None:
+    """The user's own folder, looked up again right before saving into it."""
+    now = gws.call("drive", "get_file_metadata", fileId=folder_id)
+    if not now.get("id") or now.get("trashed") or now.get("mimeType") != layout.FOLDER:
+        raise ValueError(f"the folder '{name}' isn't there any more. Nothing was saved: search again with kind='folder'")
+
+
+def plan(args: dict, target=None) -> dict:
+    """Check the request before anyone is asked. Raises ValueError with a reason the model can fix.
+    target: {"id", "name"} of the user's own folder, if they named one."""
     title = clean_title(args.get("title"))
     content = str(args.get("content") or "").replace("\x00", "")
     kind, place = str(args.get("kind") or "document"), str(args.get("folder") or "documents")
@@ -69,8 +78,8 @@ def plan(args: dict) -> dict:
         check_cells(csv.reader(io.StringIO(content)))
     if place not in PLACES:
         raise ValueError(f"unknown folder '{place}'; use one of: {', '.join(PLACES)}")
-    return {"title": title, "content": content, "kind": kind, "place": place,
-            "path": f"{layout.FOLDERS[layout.ROOT][0]}/{layout.FOLDERS[place][0]}/{title}"}
+    where = target["name"] if target else f"{layout.FOLDERS[layout.ROOT][0]}/{layout.FOLDERS[place][0]}"
+    return {"title": title, "content": content, "kind": kind, "place": place, "target": target, "path": f"{where}/{title}"}
 
 
 def describe(p: dict) -> str:
@@ -83,7 +92,11 @@ def describe(p: dict) -> str:
 
 
 def create(gws: Gws, p: dict, ids_file: Path, seen=None) -> dict:
-    folder = layout.find(gws, p["place"], layout.load_ids(ids_file).get(p["place"]))
+    if p["target"]:
+        usable_folder(gws, p["target"]["id"], p["target"]["name"])
+        folder = p["target"]
+    else:
+        folder = layout.find(gws, p["place"], layout.load_ids(ids_file).get(p["place"]))
     if folder is None:
         raise DriveError(f"the {p['path'].rsplit('/', 1)[0]} folder is missing in Drive. The user can bring it back "
                          "on the Connections page of the web UI")

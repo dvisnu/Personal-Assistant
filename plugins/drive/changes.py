@@ -41,7 +41,7 @@ class Seen:
     def add(self, item: dict) -> None:
         if item.get("id") and item.get("title"):
             with self.lock:
-                self.items[item["id"]] = {k: item.get(k) for k in ("id", "title", "mimeType", "parentId", "viewUrl", "capabilities")}
+                self.items[item["id"]] = {k: item.get(k) for k in ("id", "title", "mimeType", "parentId", "viewUrl", "capabilities", "trashed")}
                 self.items.move_to_end(item["id"])
                 while len(self.items) > self.limit:
                     self.items.popitem(last=False)

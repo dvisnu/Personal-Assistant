@@ -15,7 +15,7 @@ AGENTS = {
     "files": ("files", "files", "storage/ only", "Creates, edits, moves, renames and deletes your files. Deletes go to the trash."),
     "news": ("news", "news", "headlines + web", "A short digest of recent news on a topic, with sources."),
     "weather": ("weather", "weather", "forecast only", "Weather now and up to 16 days ahead, for a place you name."),
-    "drive": ("drive", "drive", "asks before changes", "Finds and reads files in your Google Drive, saves new ones, edits, organises and trashes them, backs up storage and reports what could be cleaned up. Asks before every change."),
+    "drive": ("drive", "drive", "asks before changes", "Finds and reads files in your Google Drive, saves new ones, makes folders, edits, organises, trashes and restores files, backs up storage and reports what could be cleaned up. Asks once per request before it changes anything."),
 }
 TOOLSETS = {
     "web": ["web_search", "web_extract"],
@@ -23,7 +23,7 @@ TOOLSETS = {
     "file_ops": ["fs_list", "fs_read", "fs_write", "fs_mkdir", "fs_move", "fs_delete"],
     "news_feed": ["news_headlines"],
     "weather": ["weather_forecast"],
-    "drive": ["drive_search", "drive_read", "drive_report", "drive_create", "drive_trash", "drive_move", "drive_copy", "drive_edit_doc", "drive_edit_sheet", "drive_backup"],
+    "drive": ["drive_search", "drive_read", "drive_report", "drive_create", "drive_create_folder", "drive_trash", "drive_restore", "drive_move", "drive_copy", "drive_edit_doc", "drive_edit_sheet", "drive_backup"],
 }
 PROVIDERS = {"nvidia": "NVIDIA", "openrouter": "OpenRouter", "gemini": "Google AI Studio"}
 
@@ -82,7 +82,7 @@ def guards() -> list[dict]:
          "active": "file-ops" in enabled["orchestrator"] and fo.get("delegate_to") == "files"},
         {"name": "Drive guard", "description": "Argus's terminal can't reach Google Drive: only the Drive agent can.",
          "active": "drive" in enabled["orchestrator"]},
-        {"name": "Drive permission", "description": "Every save, edit, move, copy, backup or delete in Google Drive needs your yes. Reading doesn't.",
+        {"name": "Drive permission", "description": "Anything that changes your Google Drive needs your yes, once per request. Reading doesn't.",
          "active": "drive" in enabled["drive"] and ((_config("drive").get("approvals") or {}).get("mode") == "manual")},
         {"name": "Trash", "description": "Nothing is erased until you erase it.", "active": True},
     ]

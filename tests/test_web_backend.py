@@ -215,6 +215,9 @@ class DriveApprovalTest(unittest.TestCase):
                 ("rename and move in your Google Drive: 'a' (PDF) to 'b' into the folder 'c'.", "rename and move", "a"),
                 ("copy in your Google Drive: 'a' (PDF). The copy: 'b'.", "copy", "a"),
                 ("edit in your Google Drive: 'a' (Google Doc). Replace the “delete” with “x”", "edit", "a"),
+                ("move to the trash in your Google Drive: '12 files'. The files: 'x'", "delete", "12 files"),
+                ("restore from the trash in your Google Drive: 'a' (PDF). It goes", "restore", "a"),
+                ("create a new folder in your Google Drive: 'My Drive/Trips'.", "create", "My Drive/Trips"),
                 ("back up to your Google Drive: 'storage/travel' (2 KB).", "back up", "storage/travel")):
             shape = H._approval_shape({"description": text}, "drive")
             self.assertEqual((shape["action"], shape["path"]), (action, path), text)

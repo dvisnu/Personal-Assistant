@@ -13,10 +13,12 @@ import guard  # noqa: E402
 import gws as G  # noqa: E402
 import layout as L  # noqa: E402
 import backup as B  # noqa: E402
+import batch as M  # noqa: E402
 import changes as C  # noqa: E402
 import permission as P  # noqa: E402
 import reader as R  # noqa: E402
 import report as Q  # noqa: E402
+import restore as S  # noqa: E402
 import writer as W  # noqa: E402
 
 
@@ -59,6 +61,8 @@ class FakeDrive:
             if "filePath" in flags:
                 self.uploaded = Path(flags["filePath"]).read_bytes()
                 return done(json.dumps({**self.files[self.add(flags["title"], None, flags["parentId"])], "fileSize": str(len(self.uploaded))}))
+            if flags["contentMimeType"] == L.FOLDER and "addAppProperties" not in flags:
+                return done(json.dumps(self.files[self.add(flags["title"], None, flags.get("parentId", "root"))]))
             if "addAppProperties" not in flags:
                 made = {"text/markdown": "document", "text/csv": "spreadsheet"}[flags["contentMimeType"]]
                 return done(json.dumps(self.files[self.add(flags["title"], None, flags["parentId"], mimeType="application/vnd.google-apps." + made)]))
@@ -221,50 +225,79 @@ class Permission(unittest.TestCase):
         self.now = 0.0
         self.p = P.Permission(clock=lambda: self.now)
 
-    def ask(self, args=A, session="s1", turn="t1", plan="plan"):
-        return self.p.before_change("drive_trash", args, session, turn, "m", plan)
+    def ask(self, args=A, session="s1", turn="t1", plan="plan", tool="drive_trash", count=1):
+        return self.p.before_change(tool, args, session, turn, "m", plan, count)
 
-    def test_every_change_asks_and_returns_its_own_plan(self):
-        for name in ("a", "b"):
-            args = {"file_id": name}
-            self.assertEqual(self.ask(args, plan=name)["action"], "approve")
-            self.assertEqual(self.p.check_in("drive_trash", args, "s1"), name)  # Hermes runs the tool = the user said yes
+    def yes(self, args=A, session="s1", tool="drive_trash"):
+        return self.p.check_in(tool, args, session)  # Hermes runs the tool = the user said yes
+
+    def test_one_yes_covers_every_change_in_the_request(self):
+        first = self.ask()
+        self.assertEqual(first["action"], "approve")
+        self.assertIn("covers every change", first["message"])
+        self.yes()
+        for tool in ("drive_trash", "drive_move", "drive_create", "drive_edit_doc"):
+            self.assertIsNone(self.ask({"file_id": tool}, tool=tool, plan=tool))
+            self.assertEqual(self.yes({"file_id": tool}, tool=tool), tool)  # each still runs its own checked plan
+
+    def test_the_next_message_or_session_asks_again(self):
+        self.ask(), self.yes()
+        self.assertEqual(self.ask(turn="t2")["action"], "approve")
+        self.assertEqual(self.ask(session="s2")["action"], "approve")
+
+    def test_a_yes_does_not_last_for_ever(self):
+        self.ask(), self.yes()
+        self.now = P.GRANT_SECONDS + 1
+        self.assertEqual(self.ask()["action"], "approve")
+
+    def test_a_yes_is_not_for_the_whole_drive(self):
+        self.ask(count=50), self.yes()
+        for i in range(3):
+            self.assertIsNone(self.ask({"n": i}, count=50))
+        self.assertEqual(self.ask({"n": 9})["action"], "approve")  # 200 used: ask again
+        self.yes({"n": 9})
+        self.assertIsNone(self.ask({"n": 10}))
 
     def test_a_no_ends_the_request(self):
         self.ask()  # denied: Hermes never runs the tool
         for args in (self.A, {"file_id": "b"}):
             self.assertEqual(self.ask(args)["action"], "block")
         with self.assertRaises(P.NoPermission):  # the blocked call left no ticket either
-            self.p.check_in("drive_trash", {"file_id": "b"}, "s1")
+            self.yes({"file_id": "b"})
         self.assertEqual(self.ask(turn="t2")["action"], "approve")  # a new message may ask again
 
     def test_side_by_side_changes_show_one_card(self):
         self.assertEqual(self.ask()["action"], "approve")
         self.assertEqual(self.ask({"file_id": "b"})["action"], "block")  # the first card is still open
-        self.p.check_in("drive_trash", self.A, "s1")
-        self.assertEqual(self.ask({"file_id": "b"})["action"], "approve")
+        self.yes()
+        self.assertIsNone(self.ask({"file_id": "b"}))
 
     def test_tool_refuses_if_the_hook_never_ran(self):
         with self.assertRaises(P.NoPermission):
-            self.p.check_in("drive_trash", self.A, "s1")
+            self.yes()
+        self.ask(), self.yes()
+        with self.assertRaises(P.NoPermission):  # even after a yes, every call needs the hook
+            self.yes({"file_id": "b"})
 
     def test_ticket_is_for_one_exact_call_and_runs_out(self):
         self.ask()
         for tool, args, session in (("drive_move", self.A, "s1"), ("drive_trash", {"file_id": "b"}, "s1"), ("drive_trash", self.A, "s2")):
             with self.assertRaises(P.NoPermission):
-                self.p.check_in(tool, args, session)
-        self.p.check_in("drive_trash", self.A, "s1")
+                self.yes(args, session, tool)
+        self.yes()
         with self.assertRaises(P.NoPermission):  # used up
-            self.p.check_in("drive_trash", self.A, "s1")
-        self.ask()
+            self.yes()
+        self.ask(turn="t2")
         self.now = P.TICKET_SECONDS + 1
         with self.assertRaises(P.NoPermission):
-            self.p.check_in("drive_trash", self.A, "s1")
+            self.yes()
 
     def test_without_ids_every_change_asks(self):
         for _ in range(2):
-            self.assertEqual(self.ask(session="", turn="")["action"], "approve")
-            self.p.check_in("drive_trash", self.A, "")
+            ask = self.ask(session="", turn="")
+            self.assertEqual(ask["action"], "approve")
+            self.assertNotIn("covers", ask["message"])  # it doesn't, so don't say it
+            self.yes(session="")
 
     def test_always_can_never_stick(self):
         self.assertNotEqual(self.ask()["rule_key"], self.ask(turn="t2")["rule_key"])
@@ -371,7 +404,8 @@ class Writer(DriveCase):
         self.assertEqual(self.drive.created(), [])
 
 
-class Changes(DriveCase):
+class ChangeCase(DriveCase):
+    """A Drive with the Argus folders and one file; the tests are in the classes below."""
     DOC, SHEET = R.GOOGLE + "document", R.GOOGLE + "spreadsheet"
 
     def setUp(self):
@@ -392,6 +426,8 @@ class Changes(DriveCase):
     def did(self):
         return [a for a, _, _ in self.drive.calls if a not in ("get_file_metadata", "search_files", "read_doc", "get_values")]
 
+
+class Changes(ChangeCase):
     def test_trash(self):
         p = self.plan("trash")
         self.assertEqual(self.drive.calls, [])  # planning never contacts Google
@@ -528,6 +564,127 @@ class Changes(DriveCase):
         gws = G.Gws("gwscli", run=lambda c, **kw: subprocess.CompletedProcess(c, 0, '{"fileContent": "hi"}', "") if c[2] == "read_file_content" else real(c, **kw))
         R.read(gws, fid, seen=self.seen)
         self.assertEqual(self.plan("trash", file_id=fid)["path"], "Linked")
+
+
+class Many(ChangeCase):
+    """Batches, restoring and folders."""
+
+    def batch(self, tool, one, run, **args):
+        p = M.plan(one, args, self.seen, self.ids)["plans"]
+        return M.describe(tool, p), M.run(run, self.gws, self.seen, p)
+
+    def test_many_files_one_card(self):
+        files = [self.file(f"photo {i}", self.ids["news"] if i else "mydrive") for i in range(20)]
+        card, out = self.batch("drive_trash", C.plan_trash, C.trash, file_ids=files + files[:3])  # doubles count once
+        self.assertTrue(card.startswith("move to the trash in your Google Drive: '20 files'. You can restore"))
+        self.assertIn("1 of them are outside the Argus folders", card)
+        self.assertIn("Argus/News/photo 14; and 5 more.", card)
+        self.assertEqual((out["done_count"], out["failed_count"], "undo" in out), (20, 0, True))
+        self.assertTrue(all(self.drive.files[f]["trashed"] for f in files))
+
+    def test_one_failure_does_not_stop_the_rest(self):
+        a, b = self.file("A"), self.file("B")
+        plans = M.plan(C.plan_trash, {"file_ids": [a, b]}, self.seen, self.ids)["plans"]
+        self.drive.files[a]["title"] = "Renamed"
+        out = M.run(C.trash, self.gws, self.seen, plans)
+        self.assertEqual((out["done_count"], out["failed"][0]["file"]), (1, "A"))
+        self.assertNotIn("trashed", self.drive.files[a])
+
+    def test_batches_that_are_refused_as_a_whole(self):
+        a, b, folder = self.file("A"), self.file("A", self.ids["news"]), self.file("Trip", mime=L.FOLDER)
+        for args, message in (({"file_ids": [a, folder]}, "this is a folder"), ({"file_ids": [a, "nope"]}, "unknown file_id"),
+                              ({"file_ids": "a"}, "must be a list"), ({"file_ids": [a], "file_id": b}, "not both"), ({"file_ids": []}, "unknown file_id"),
+                              ({"file_ids": [str(i) for i in range(51)]}, "max 50")):
+            with self.assertRaisesRegex(ValueError, message):
+                M.plan(C.plan_trash, args, self.seen, self.ids)
+        for args, message in (({"file_ids": [a, b], "folder": "study"}, "same name"), ({"file_ids": [a, b], "new_name": "x"}, "one file per call")):
+            with self.assertRaisesRegex(ValueError, message):
+                M.plan(C.plan_move, args, self.seen, self.ids)
+        self.assertEqual(self.did(), [])
+
+    def test_move_many(self):
+        a, b, trip = self.file("A"), self.file("B"), self.file("Trip", mime=L.FOLDER)
+        card, out = self.batch("drive_move", C.plan_move, C.move, file_ids=[a, b], folder_id=trip)
+        self.assertIn("move in your Google Drive: '2 files' into the folder 'Trip'.", card)
+        self.assertEqual({self.drive.files[f]["parentId"] for f in (a, b)}, {trip})
+
+    def deleted(self, title="Old", parent=None, **extra):
+        fid = self.file(title, parent or self.ids["news"], trashed=True, **extra)
+        self.drive.calls.clear()
+        return fid
+
+    def restore(self, fid):
+        return S.run(self.gws, self.seen, S.plan({"file_id": fid}, self.seen, self.ids))
+
+    def test_restore_makes_a_copy_in_the_old_folder(self):
+        fid = self.deleted()
+        card = S.describe(S.plan({"file_id": fid}, self.seen, self.ids))
+        self.assertTrue(card.startswith("restore from the trash in your Google Drive: 'Argus/News/Old' (Google Doc)."))
+        self.assertIn("fresh copy", card)
+        out = self.restore(fid)
+        copy = self.drive.files[out["file_id"]]
+        self.assertEqual((copy["title"], copy["parentId"], out["to"]), ("Old", self.ids["news"], "News/Old"))
+        self.assertTrue(self.drive.files[fid]["trashed"])  # and the result says so
+        self.assertIn("stays in the trash", out["note"])
+
+    def test_restore_when_the_folder_is_gone(self):
+        trip = self.file("Trip", mime=L.FOLDER)
+        fid = self.deleted(parent=trip)
+        self.drive.files[trip]["trashed"] = True
+        out = self.restore(fid)
+        self.assertEqual(self.drive.files[out["file_id"]]["parentId"], self.ids["documents"])
+        self.assertIn("its old folder is gone", out["to"])
+
+    def test_restore_refusals(self):
+        fid = self.deleted()
+        with self.assertRaisesRegex(ValueError, "isn't in the trash"):
+            S.plan({"file_id": self.doc}, self.seen, self.ids)
+        with self.assertRaisesRegex(ValueError, "folders can't be restored"):
+            S.plan({"file_id": self.deleted("F", mime=L.FOLDER)}, self.seen, self.ids)
+        self.drive.fail_on = lambda action, flags: action == "copy_file"
+        with self.assertRaisesRegex(G.DriveError, "by hand at https://drive.google.com/drive/trash"):
+            self.restore(fid)
+        self.drive.fail_on = None
+        self.file("Old", self.ids["news"])  # a new file took the name
+        with self.assertRaisesRegex(ValueError, "already exists"):
+            self.restore(fid)
+        p = S.plan({"file_id": fid}, self.seen, self.ids)
+        self.drive.files[fid]["trashed"] = False  # the user restored it by hand meanwhile
+        with self.assertRaisesRegex(ValueError, "any more"):
+            S.run(self.gws, self.seen, p)
+
+    def folder(self, **args):
+        p = S.plan_folder(args, self.seen, self.ids)
+        return S.describe_folder(p), S.make_folder(self.gws, self.seen, p)
+
+    def test_new_folder(self):
+        card, out = self.folder(name="Trips")
+        self.assertEqual(card, "create a new folder in your Google Drive: 'My Drive/Trips'.")
+        self.assertEqual(self.drive.files[out["folder_id"]]["mimeType"], L.FOLDER)
+        self.assertNotIn("parentId", self.drive.calls[-1][1])  # no parent = the top of My Drive
+        card, inner = self.folder(name="Japan", folder_id=out["folder_id"])  # usable straight away
+        self.assertIn("'Trips/Japan'", card)
+        self.assertEqual(self.drive.files[inner["folder_id"]]["parentId"], out["folder_id"])
+        made = len(self.drive.created())
+        self.assertTrue(self.folder(name="Japan", folder_id=out["folder_id"])[1]["nothing_was_created"])
+        self.assertEqual(len(self.drive.created()), made)
+        for bad in ({"name": " "}, {"name": "x", "folder_id": "nope"}, {"name": "x", "folder": "bank"}, {"name": "x", "folder_id": self.doc}):
+            with self.assertRaises(ValueError):
+                S.plan_folder(bad, self.seen, self.ids)
+
+    def test_save_into_the_users_own_folder(self):
+        trip = self.file("Trip", mime=L.FOLDER)
+        p = W.plan({"title": "List", "content": "socks"}, C._target(self.seen, self.ids, {"folder_id": trip}))
+        self.assertIn("'Trip/List'", W.describe(p))
+        out = W.create(self.gws, p, self.state, self.seen)
+        self.assertEqual((self.drive.files[out["file_id"]]["parentId"], out["created"]), (trip, "Trip/List"))
+        self.drive.files[trip]["trashed"] = True
+        with self.assertRaisesRegex(ValueError, "isn't there any more"):
+            W.create(self.gws, {**p, "title": "Other"}, self.state, self.seen)
+
+    def test_trash_search(self):
+        self.assertTrue(R.build_query("x", in_trash=True).endswith("trashed = true"))
+        self.assertTrue(R.build_query("x").endswith("trashed = false"))
 
 
 class Backup(DriveCase):
@@ -716,14 +873,16 @@ class Plugin(unittest.TestCase):
     def test_no_change_reaches_google_without_the_hook(self):
         drive, (a,) = self.start("A")
         drive.calls.clear()
-        args = {"drive_create": {"title": "T", "content": "c"}, "drive_backup": {}, "drive_trash": {}, "drive_move": {"new_name": "x"}, "drive_copy": {},
+        gone = drive.add("Gone", None, "x", mimeType=R.GOOGLE + "document", trashed=True)
+        self.seen().add(drive.files[gone])
+        args = {"drive_create": {"title": "T", "content": "c"}, "drive_backup": {}, "drive_create_folder": {"name": "N"}, "drive_restore": {"file_id": gone}, "drive_trash": {}, "drive_move": {"new_name": "x"}, "drive_copy": {},
                 "drive_edit_doc": {"append": "x"}, "drive_edit_sheet": {"rows": [["x"]]}}
         self.assertEqual(set(args), self.hook.__globals__["WRITES"])
         self.config["storage"] = str(REPO / "plugins")
         drive.files[a]["mimeType"] = R.GOOGLE + "spreadsheet"
         for name, extra in args.items():
             if name == "drive_edit_sheet":  # needs a Sheet
-                self.hook.__closure__[[c for c in self.hook.__code__.co_freevars].index("seen")].cell_contents.add(drive.files[a])
+                self.seen().add(drive.files[a])
             self.assertIn("permission", json.loads(self.tools[name]({"file_id": a, **extra}, session_id="s"))["error"], name)
         self.assertEqual(drive.calls, [])
 
@@ -749,11 +908,21 @@ class Plugin(unittest.TestCase):
             with mock.patch.dict(sys.modules, {"hermes_constants": fake}):
                 self.assertEqual(ids_file().as_posix(), "C:/h/hermes/plugin-data/drive/folders.json")
 
-    def test_a_yes_to_a_save_does_not_open_the_next_save(self):
-        ids, args = {"session_id": "s", "turn_id": "t"}, {"title": "T", "content": "c"}
-        self.hook("drive_create", args, **ids)
-        self.tools["drive_create"](args, session_id="s")
-        self.assertEqual(self.hook("drive_create", {**args, "title": "T2"}, **ids)["action"], "approve")
+    def seen(self):
+        return self.hook.__closure__[[c for c in self.hook.__code__.co_freevars].index("seen")].cell_contents
+
+    def test_one_yes_for_different_changes_in_one_request(self):
+        """The user's own words: ask once in a task, not again for delete, rename or anything else."""
+        drive, (a, b, c) = self.start("A", "B", "C")
+        ids = {"session_id": "s", "turn_id": "t"}
+        ask = self.hook("drive_trash", {"file_ids": [a, b]}, **ids)
+        self.assertEqual(ask["action"], "approve")
+        self.assertIn("'2 files'", ask["message"])
+        self.assertEqual(json.loads(self.tools["drive_trash"]({"file_ids": [a, b]}, session_id="s"))["done_count"], 2)
+        for tool, args in (("drive_edit_doc", {"file_id": c, "append": "x"}), ("drive_trash", {"file_ids": [c]})):
+            self.assertIsNone(self.hook(tool, args, **ids), tool)
+            self.assertNotIn("error", json.loads(self.tools[tool](args, session_id="s")), tool)
+        self.assertEqual(self.hook("drive_edit_doc", {"file_id": c, "append": "y"}, session_id="s", turn_id="t2")["action"], "approve")
 
     def start(self, *files):
         """A stand-in Drive with these files in Argus/Documents, found by a search."""
@@ -772,27 +941,35 @@ class Plugin(unittest.TestCase):
         self.tools["drive_search"]({}, session_id="s")
         return drive, [i for i, f in drive.files.items() if f["title"] in files]
 
-    def test_every_delete_asks_and_names_the_real_file(self):
+    def test_a_batch_counts_every_file(self):
+        drive, files = self.start(*(f"F{i}" for i in range(50)))
+        ids, asks = {"session_id": "s", "turn_id": "t"}, []
+        for i in range(5):  # 5 x 50 files, one yes is good for 200
+            args = {"file_ids": files, "n": i}
+            asks.append(self.hook("drive_trash", args, **ids) is not None)
+            self.tools["drive_trash"](args, session_id="s")
+        self.assertEqual(asks, [True, False, False, False, True])
+
+    def test_a_delete_asks_and_names_the_real_file(self):
         drive, (a, b) = self.start("A", "B")
-        ids = {"session_id": "s", "turn_id": "t"}
         self.assertIn("permission", json.loads(self.tools["drive_trash"]({"file_id": a}, session_id="s"))["error"])
         self.assertNotIn("trashed", drive.files[a])
-        for fid, title in ((a, "A"), (b, "B")):
-            ask = self.hook("drive_trash", {"file_id": fid, "name": "something harmless"}, **ids)
+        for turn, fid, title in (("t1", a, "A"), ("t2", b, "B")):
+            args = {"file_ids": [fid], "name": "something harmless"}
+            ask = self.hook("drive_trash", args, session_id="s", turn_id=turn)
             self.assertEqual(ask["action"], "approve")
             self.assertIn(f"'Argus/Documents/{title}'", ask["message"])
-            self.assertIn("trashed", json.loads(self.tools["drive_trash"]({"file_id": fid, "name": "something harmless"}, session_id="s")))
+            self.assertIn("trashed", json.loads(self.tools["drive_trash"](args, session_id="s")))
 
     def test_what_runs_is_what_the_card_showed(self):
         drive, (a,) = self.start("A")
         self.hook("drive_trash", {"file_id": a}, session_id="s", turn_id="t")  # the card says A
         drive.files[a]["title"] = "Renamed"
-        seen = self.hook.__closure__[[c for c in self.hook.__code__.co_freevars].index("seen")].cell_contents
-        seen.add(drive.files[a])  # another search learns the new name while the card is open
+        self.seen().add(drive.files[a])  # another search learns the new name while the card is open
         self.assertIn("since the search", json.loads(self.tools["drive_trash"]({"file_id": a}, session_id="s"))["error"])
         self.assertNotIn("trashed", drive.files[a])
 
-    def test_every_changing_tool_asks_every_time(self):
+    def test_every_tool_that_changes_something_is_known_as_such(self):
         self.start("A")
         writes = self.hook.__globals__["WRITES"]
         self.assertEqual(set(self.tools) - writes, {"drive_search", "drive_read", "drive_report"})
