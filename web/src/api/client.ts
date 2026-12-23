@@ -1,5 +1,5 @@
 import type {
-  AgentInfo, BudgetLine, ChatSummary, DeleteResult, FileContent, FileEntry, FolderNode,
+  AgentInfo, BudgetLine, ChatSummary, DeleteResult, DriveStatus, FileContent, FileEntry, FolderNode,
   Guard, IndexStatus, Message, RunEvent, SearchHit, SearchMode, Skill, SystemStatus, TrashItem,
 } from "./types";
 
@@ -23,6 +23,16 @@ export interface Api {
     query(q: string, mode: SearchMode): Promise<SearchHit[]>;
     status(): Promise<IndexStatus>;
     reindex(): Promise<IndexStatus>;
+  };
+  drive: {
+    status(): Promise<DriveStatus>;
+    /** One time: the client file downloaded from Google. */
+    register(file: File): Promise<DriveStatus>;
+    /** Starts the sign-in and returns Google's page to open. */
+    connect(): Promise<{ url: string }>;
+    cancel(): Promise<void>;
+    makeFolders(): Promise<DriveStatus>;
+    disconnect(): Promise<DriveStatus>;
   };
   agents: {
     list(): Promise<AgentInfo[]>;
@@ -91,6 +101,18 @@ export const liveApi: Api = {
     query: (query, mode) => call("GET", `/api/search?${q({ q: query, mode })}`),
     status: () => call("GET", "/api/search/status"),
     reindex: () => call("POST", "/api/search/reindex"),
+  },
+  drive: {
+    status: () => call("GET", "/api/drive"),
+    register: (file) => {
+      const form = new FormData();
+      form.append("file", file);
+      return call("POST", "/api/drive/client", form);
+    },
+    connect: () => call("POST", "/api/drive/connect"),
+    cancel: () => call("POST", "/api/drive/cancel"),
+    makeFolders: () => call("POST", "/api/drive/folders"),
+    disconnect: () => call("POST", "/api/drive/disconnect"),
   },
   agents: {
     list: () => call("GET", "/api/agents"),

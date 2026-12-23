@@ -66,6 +66,21 @@ export interface IndexStatus {
   lastIndexed: string | null;
 }
 
+// ---------- Google Drive connection ----------
+
+export interface DriveStatus {
+  /** setup = Google client not registered yet; ready = can sign in; waiting = the user is on
+   *  Google's page; folders = signed in, creating the folders; connected = done. */
+  state: "setup" | "ready" | "waiting" | "folders" | "connected";
+  guardReady: boolean; // the guard that keeps Argus's terminal out of Drive is running
+  error: string | null;
+  url: string | null; // Google's sign-in page, while waiting
+  clientPage: string;
+  notice: string;
+  foldersReady: boolean;
+  folders: { name: string; purpose: string; root: boolean; url: string | null }[];
+}
+
 // ---------- Agents ----------
 
 export interface AgentInfo {

@@ -39,7 +39,8 @@ script copies them into the Hermes home folder (`%LOCALAPPDATA%\hermes`).
 | `plugins/knowledge-base/` | `kb_list` / `kb_search` / `kb_read`: read-only, confined to `storage/` |
 | `plugins/news-feed/` | `news_headlines`: recent headlines from Google News RSS (no key; personal use) |
 | `plugins/weather/` | `weather_forecast`: Open-Meteo forecast (no key) |
-| `web/` | **Web UI** (React + TypeScript + Tailwind): Chat, Files, Knowledge, Agents. Without the backend it runs in demo mode on a copy of the sample files |
+| `plugins/drive/` | Google Drive (in progress): runs Google's `gwscli`, keeps the fixed `Argus/` folder structure, and stops Argus's terminal from using Drive unasked. No agent uses Drive yet |
+| `web/` | **Web UI** (React + TypeScript + Tailwind): Chat, Files, Knowledge, Agents, Connections. Without the backend it runs in demo mode on a copy of the sample files |
 | `web/server.py`, `web/backend/` | **Web UI backend** (FastAPI, 127.0.0.1:8765): files + trash via `fs.py`, search via `kb.py`, chat via Hermes's API server (127.0.0.1:8642) |
 | `scripts/deploy.py` | Applies `agents/` and `plugins/` to Hermes. Run with `--dry-run` first |
 | `scripts/make_sample_kb.py` | Writes made-up test documents into `storage/samples/` |
@@ -74,6 +75,9 @@ Run (two terminals):
 .venv\Scripts\python web\server.py     # backend  -> http://127.0.0.1:8765
 cd web; npm run dev                      # UI       -> http://127.0.0.1:5173
 ```
+
+**Google Drive:** open Connections and click Connect. The first time only, the page also walks you through
+registering with Google (one click there, one downloaded file).
 
 Or `cd web; npm run build` once, then only the backend: it serves the built UI on http://127.0.0.1:8765.
 

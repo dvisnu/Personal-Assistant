@@ -7,7 +7,7 @@ import type { Api } from "./client";
 import { ApiError } from "./client";
 import { SOULS } from "./souls";
 import type {
-  AgentId, AgentInfo, ApprovalRequest, AssistantMessage, BudgetLine, ChatSummary, Citation,
+  AgentId, AgentInfo, ApprovalRequest, AssistantMessage, BudgetLine, ChatSummary, DriveStatus, Citation,
   FileContent, FileEntry, FileKind, FileReport, FolderNode, Message, RunEvent, SearchHit,
   SearchMode, TraceStep, TrashItem,
 } from "./types";
@@ -530,6 +530,15 @@ async function argus(text: string, emit: Emit, runId: string): Promise<void> {
 
 const delay = <T,>(v: T, ms = 120) => sleep(ms).then(() => v);
 
+/** Signing in needs the real backend: the demo shows the screen but never pretends to connect. */
+const demoOnly = (): Promise<never> => Promise.reject(new ApiError("Start the backend to connect Google Drive.", 503));
+const DRIVE_DEMO: DriveStatus = {
+  state: "ready", guardReady: true, error: null, url: null, clientPage: "https://console.cloud.google.com/", notice: "", foldersReady: false,
+  folders: [["Argus", "everything Argus saves"], ["Research", "research briefs"], ["News", "news digests"], ["Study Notes", "notes from explain-tutor lessons"],
+    ["Documents", "files you ask for without naming a folder"], ["Backups", "copies of files from storage/"], ["Data", "Google Sheets that agents use as data stores"]]
+    .map(([name, purpose], i) => ({ name, purpose, root: i === 0, url: null })),
+};
+
 export const mockApi: Api = {
   status: () => delay({ mode: "demo", hermes: "offline", model: "nemotron-3-ultra · NVIDIA" }),
 
@@ -629,6 +638,14 @@ export const mockApi: Api = {
     },
   },
 
+  drive: {
+    status: () => delay(DRIVE_DEMO),
+    register: () => demoOnly(),
+    connect: () => demoOnly(),
+    cancel: () => delay(undefined),
+    makeFolders: () => demoOnly(),
+    disconnect: () => demoOnly(),
+  },
   agents: {
     list: () => delay(AGENTS),
     budget() {

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
-import { Cpu, Folder, Menu, MessageSquare, Plus, Search, X } from "lucide-react";
+import { Cpu, Folder, Menu, MessageSquare, Plug, Plus, Search, X } from "lucide-react";
 import type { ChatSummary } from "../api/types";
 import { useApi } from "../lib/context";
 import { cn, formatAgo } from "../lib/format";
@@ -45,6 +45,7 @@ const NAV = [
   { to: "/files", label: "Files", icon: Folder },
   { to: "/knowledge", label: "Knowledge", icon: Search },
   { to: "/agents", label: "Agents", icon: Cpu },
+  { to: "/connections", label: "Connections", icon: Plug },
 ];
 
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {

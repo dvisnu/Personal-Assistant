@@ -13,6 +13,7 @@ import { ChatIndex, ChatPage } from "./chat/ChatPage";
 import { FilesPage } from "./pages/FilesPage";
 import { KnowledgePage } from "./pages/KnowledgePage";
 import { AgentsPage } from "./pages/AgentsPage";
+import { ConnectionsPage } from "./pages/ConnectionsPage";
 
 const router = createBrowserRouter([
   {
@@ -24,6 +25,7 @@ const router = createBrowserRouter([
       { path: "files", element: <FilesPage /> },
       { path: "knowledge", element: <KnowledgePage /> },
       { path: "agents", element: <AgentsPage /> },
+      { path: "connections", element: <ConnectionsPage /> },
       { path: "*", element: <Navigate to="/chat" replace /> },
     ],
   },

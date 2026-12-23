@@ -12,7 +12,8 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
 from . import agents
-from .config import REPO
+from .config import REPO, gws
+from .drive import ConnectError, Drive
 from .hermes import Hermes, HermesError
 from .search import Search, usage
 from .storage import Storage
@@ -20,12 +21,14 @@ from .storage import Storage
 storage = Storage()
 search = Search()
 hermes = Hermes()
+drive = Drive()
 DIST = REPO / "web" / "dist"
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     yield
+    drive.cancel()  # don't leave a half-finished sign-in waiting
     await hermes.close()
 
 
@@ -74,7 +77,7 @@ async def errors(_request: Request, exc: Exception):
 
 
 # Expected refusals (bad path, file exists, Hermes down...) are answers, not server crashes.
-for _exc in (ValueError, TypeError, OSError, HermesError):
+for _exc in (ValueError, TypeError, OSError, HermesError, ConnectError, gws.DriveError):
     app.add_exception_handler(_exc, errors)
 app.add_exception_handler(Exception, errors)
 
@@ -192,6 +195,38 @@ async def restore(body: IdBody):
 @app.post("/api/trash/erase", status_code=204)
 async def erase(body: IdBody):
     await run(storage.erase, body.id)
+
+
+# ---------------------------------------------------------------- Google Drive connection
+
+@app.get("/api/drive")
+async def drive_status():
+    return await run(drive.status)
+
+
+@app.post("/api/drive/client")
+async def drive_client(file: UploadFile = File(...)):
+    return await run(drive.register, await file.read(100_000))
+
+
+@app.post("/api/drive/connect")
+async def drive_connect():
+    return await run(drive.connect)
+
+
+@app.post("/api/drive/cancel", status_code=204)
+async def drive_cancel():
+    await run(drive.cancel)
+
+
+@app.post("/api/drive/folders")
+async def drive_folders():
+    return await run(drive.make_folders)
+
+
+@app.post("/api/drive/disconnect")
+async def drive_disconnect():
+    return await run(drive.disconnect)
 
 
 # ---------------------------------------------------------------- search

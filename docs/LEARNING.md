@@ -814,3 +814,53 @@ The audit log was empty.
   description, so it was removed there and the border written down: a round-up is news, one
   specific fact is research.
 - Routing eval: 9/9 (the 5 new cases plus 4 old ones).
+
+# Phase 6: Google Drive
+
+## Lesson 12: Connecting to someone else's service (`plugins/drive/`)
+
+- **OAuth in one picture.** You never give an app your password. The app has an ID (the *OAuth
+  client*), you sign in on Google's page and agree to *scopes* (what it may do), and the app gets
+  a *token* that works only for those. We use "Personal mode": only your own account can sign in,
+  and there is no 7-day re-login.
+- **Read the provider's rules before designing.** From 2027-02-01 Google requires AI-driven tools
+  to use its MCP servers or its official CLI, `gwscli`. A home-made REST client would have needed
+  rewriting within weeks. So `gws.py` wraps `gwscli`, and our code never sees the token.
+- **The tool limits the permission.** We planned full access, but `gwscli`'s Drive sign-in gives
+  "read everything + change files this app created". Docs and Sheets sign-in can edit the contents
+  of any doc or sheet. Still open: renaming, moving or trashing files the app didn't make.
+- **Allowlist, not blocklist.** `ALLOWED` names the few commands we run. Sharing isn't there, so
+  no prompt can talk an agent into it, and commands Google adds later are off by default.
+- **"No shell" has a Windows exception.** Passing arguments as a list normally stops a file name
+  from becoming a command. But npm installs a `.cmd` launcher, and Windows runs `.cmd` through
+  `cmd.exe`, which does interpret `&`. We accept only the real `.exe`.
+- **Identify things by id or tag, never by name.** You may already have a "News" folder. Ours are
+  found by saved id, then by a hidden tag, so renaming or moving one doesn't break anything.
+- **"Couldn't look" is not "doesn't exist".** If a search fails we stop. Treating it as "missing"
+  would create a second set of folders on every bad connection.
+- **Idempotent = safe to run twice.** `layout.ensure` saves each id as it goes, so a run that
+  dies halfway is finished by the next one, with no duplicates.
+- Mutation check: 10 deliberate breaks, all caught by `tests/test_drive.py`. The fake Drive proves
+  our logic, not Google's behaviour: the tag format is confirmed only by the first real run.
+
+## Lesson 12.1: From terminal steps to one button (`web/backend/drive.py`)
+
+- The first version was a script plus four manual steps. User's verdict: too much. Right: most of
+  those steps were things code can do. Only two need a person: registering the app with Google
+  (once, by the developer) and signing in.
+- **Why other apps need only a click:** their developer registered the app long ago. Here the
+  developer and the user are the same person, so you see that hidden step once.
+- **How the button works:** the backend starts `gwscli auth login`, reads the sign-in link it
+  prints, and the browser opens it. Google sends the result to a port gwscli listens on. The
+  password and token never pass through our code.
+- **A background job needs states:** setup -> ready -> waiting -> folders -> connected. The page
+  only draws the current state and asks again every 1.5 s, so closing the tab, cancelling or
+  clicking twice all have a defined result.
+- **Order of safety:** the guard first, the login second. Once signed in, gwscli works for any
+  program here, including Argus's terminal. So the backend refuses to start a sign-in unless the
+  guard is enabled AND Hermes was started after it was installed.
+- **Don't trust a file because of where it should come from.** The downloaded program must carry
+  Google's signature (one changed byte -> refused). The client file must point to Google's own
+  servers, or a doctored one could send your sign-in elsewhere.
+- **Pop-up rule:** browsers only allow a new tab during a click. So the tab opens at once with a
+  "please wait" text, and gets the real address when it's ready.

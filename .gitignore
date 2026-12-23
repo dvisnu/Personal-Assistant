@@ -4,6 +4,7 @@
 !.env.example
 *.key
 auth.json
+client_secret*.json
 
 # --- User files: the File agent's sandbox. Keep the folder, not its contents ---
 storage/*

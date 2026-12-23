@@ -78,6 +78,8 @@ def guards() -> list[dict]:
          "active": "file-ops" in enabled["files"] and ((_config("files").get("approvals") or {}).get("mode") == "manual")},
         {"name": "Side-door guard", "description": "Argus's terminal can't touch storage/: changes go through files.",
          "active": "file-ops" in enabled["orchestrator"] and fo.get("delegate_to") == "files"},
+        {"name": "Drive guard", "description": "Argus's terminal can't reach Google Drive without asking you.",
+         "active": "drive" in enabled["orchestrator"]},
         {"name": "Trash", "description": "Nothing is erased until you erase it.", "active": True},
     ]
 
