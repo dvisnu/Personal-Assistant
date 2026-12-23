@@ -158,11 +158,16 @@ export interface ApprovalRequest {
   detail: string;
 }
 
+/** expired = nobody answered in time, or the run ended first: Hermes no longer waits for it. */
+export type Approval = ApprovalRequest & { state: "pending" | "approved" | "denied" | "expired"; sending?: boolean };
+
 export interface UserMessage {
   id: string;
   role: "user";
   text: string;
   at: string;
+  /** The server never got it (Hermes offline...): replaced when you send again. */
+  unsent?: boolean;
 }
 
 export interface AssistantMessage {
@@ -174,7 +179,10 @@ export interface AssistantMessage {
   delegation?: Delegation;
   citations?: Citation[];
   report?: FileReport;
-  approval?: ApprovalRequest & { state: "pending" | "approved" | "denied" };
+  /** Every permission asked for during this answer, oldest first. */
+  approvals?: Approval[];
+  /** Why it failed. `text` keeps whatever had been written by then. */
+  error?: string;
 }
 
 export type Message = UserMessage | AssistantMessage;
@@ -196,3 +204,12 @@ export type RunEvent =
   | { type: "message.delta"; text: string }
   | { type: "run.completed"; text: string; citations?: Citation[]; report?: FileReport }
   | { type: "run.failed"; error: string };
+
+/** A chat's newest run and everything that happened in it so far (for a page that was reloaded). */
+export interface LatestRun {
+  runId: string;
+  text: string;
+  startedAt: string;
+  done: boolean;
+  events: RunEvent[];
+}

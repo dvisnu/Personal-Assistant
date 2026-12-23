@@ -1,12 +1,12 @@
-import { forwardRef, useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
-import { X } from "lucide-react";
+import { forwardRef, useEffect, useId, useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { AlertTriangle, X } from "lucide-react";
 import type { AgentId } from "../api/types";
 import { cn } from "../lib/format";
 
 // ---------- Button ----------
 
 type Variant = "primary" | "dark" | "outline" | "ghost" | "danger";
-type Size = "sm" | "md" | "lg";
+type Size = "sm" | "md" | "lg" | "icon";
 
 const VARIANTS: Record<Variant, string> = {
   primary: "bg-accent text-white hover:bg-accent-strong font-semibold",
@@ -19,6 +19,7 @@ const SIZES: Record<Size, string> = {
   sm: "h-8 px-2.5 text-[12px] rounded-md gap-1.5",
   md: "h-10 px-3.5 text-[13px] rounded-lg gap-2",
   lg: "h-11 px-5 text-[14px] rounded-[10px] gap-2",
+  icon: "h-11 w-11 rounded-[10px]", // no side padding: it would squash the icon
 };
 
 export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: Size }>(
@@ -96,7 +97,7 @@ export function Meter({ label, used, limit, unit, tone = "bg-accent" }: { label:
     <div className="flex flex-col gap-1.5">
       <div className="flex justify-between gap-2 text-[12px]">
         <span>{label}</span>
-        <span className={cn("font-mono", hot && "font-semibold text-danger")}>{used} / {limit} {unit}</span>
+        <span className={cn("shrink-0 whitespace-nowrap font-mono", hot && "font-semibold text-danger")}>{used} / {limit} {unit}</span>
       </div>
       <div className="h-1.5 rounded-full bg-[#e9ebef]" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={limit} aria-valuenow={used}>
         <div className={cn("h-1.5 rounded-full transition-[width] duration-500", hot ? "bg-danger" : tone)} style={{ width: `${Math.max(pct, used > 0 ? 2 : 0)}%` }} />
@@ -125,37 +126,57 @@ export function Empty({ icon, title, children }: { icon?: ReactNode; title: stri
   );
 }
 
+/** Loading failed: say why and offer another try, instead of grey boxes forever. */
+export function LoadError({ title, error, onRetry }: { title: string; error: string; onRetry: () => void }) {
+  return (
+    <div role="alert">
+      <Empty icon={<AlertTriangle size={26} />} title={title}>
+        <p className="break-words">{error}</p>
+        <Button className="mt-3" onClick={onRetry}>Try again</Button>
+      </Empty>
+    </div>
+  );
+}
+
 // ---------- Dialog (native <dialog>: focus trap, Esc and backdrop for free) ----------
 
 export function Dialog({ open, onClose, title, description, children, footer, width = "max-w-md" }: {
   open: boolean; onClose: () => void; title: string; description?: ReactNode; children?: ReactNode; footer?: ReactNode; width?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  // Close on a press AND release outside. Selecting text and letting go outside the box also ends
+  // in a "click" on the backdrop, which used to throw away what you were typing.
+  const pressedOutside = useRef(false);
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
-    if (open && !d.open) d.showModal();
+    if (open && !d.open) {
+      d.showModal(); // puts the focus on the first button, which is Close: prefer the first field
+      d.querySelector<HTMLElement>("input, textarea")?.focus();
+    }
     if (!open && d.open) d.close();
   }, [open]);
   return (
     <dialog
       ref={ref}
       onClose={onClose}
-      onClick={(e) => { if (e.target === ref.current) onClose(); }}
+      onMouseDown={(e) => { pressedOutside.current = e.target === ref.current; }}
+      onClick={(e) => { if (e.target === ref.current && pressedOutside.current) onClose(); }}
       className={cn("m-auto w-[calc(100vw-2rem)] rounded-2xl border border-line bg-surface p-0 text-ink shadow-2xl open:animate-rise", width)}
-      aria-labelledby="dialog-title"
+      aria-labelledby={titleId}
     >
       <div className="flex flex-col gap-4 p-5">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 id="dialog-title" className="font-display text-[18px] font-semibold">{title}</h2>
+            <h2 id={titleId} className="font-display text-[18px] font-semibold">{title}</h2>
             {description && <div className="mt-1 text-[13px] text-muted">{description}</div>}
           </div>
           <button aria-label="Close" onClick={onClose} className="-m-1 grid h-9 w-9 place-items-center rounded-lg text-faint hover:bg-ground hover:text-ink">
             <X size={18} />
           </button>
         </div>
-        {children}
+        {open && children}
         {footer && <div className="flex flex-wrap justify-end gap-2 pt-1">{footer}</div>}
       </div>
     </dialog>

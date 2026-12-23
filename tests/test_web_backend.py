@@ -175,6 +175,57 @@ class TranslateTest(unittest.TestCase):
             return [e async for e in self.h.events("r1")]
         self.assertEqual([e["type"] for e in asyncio.run(collect())], ["message.delta", "run.completed"])
 
+    def test_events_resume_where_the_page_left_off(self):
+        self.h.runs["r1"] = self.run
+        self.feed({"event": "message.delta", "delta": "a"}, {"event": "message.delta", "delta": "b"}, {"event": "run.completed", "output": "ab"})
+
+        async def collect(after):
+            return [e.get("text") for e in [e async for e in self.h.events("r1", after)]]
+        self.assertEqual(asyncio.run(collect(1)), ["b", "ab"])
+        self.assertEqual(asyncio.run(collect(3)), [])
+
+    def test_latest_run_lets_a_reloaded_page_catch_up(self):
+        self.assertIsNone(self.h.latest_run("c1"))
+        self.h.runs["r0"] = H.Run(run_id="r0", chat_id="c1", text="old", done=True)
+        self.run.text = "delete it"
+        self.h.runs["r1"] = self.run
+        self.h.runs["r2"] = H.Run(run_id="r2", chat_id="other", text="x")
+        self.feed({"event": "approval.request", "prompt_id": "p1", "description": "move file 'a.md' to the trash"})
+        got = self.h.latest_run("c1")
+        self.assertEqual((got["runId"], got["text"], got["done"]), ("r1", "delete it", False))
+        self.assertEqual([e["type"] for e in got["events"]], ["approval.request"])
+
+    def test_stop_reaches_hermes_only_while_running(self):
+        calls = []
+
+        async def fake(method, path, **kw):
+            calls.append((method, path))
+        self.h._json = fake
+        self.h.runs["r1"] = self.run
+        asyncio.run(self.h.stop("r1"))
+        self.run.done = True
+        asyncio.run(self.h.stop("r1"))
+        self.assertEqual(calls, [("POST", "/v1/runs/r1/stop")])
+        with self.assertRaises(H.HermesError):
+            asyncio.run(self.h.stop("nope"))
+
+    def test_an_old_card_never_answers_a_newer_request(self):
+        """p1 timed out in Hermes and p2 is waiting: clicking p1's card must not approve p2."""
+        sent = []
+
+        async def fake(method, path, **kw):
+            if method == "GET":
+                return {"pending_controls": [{"prompt_id": "p2"}]}
+            sent.append(kw["json"]["request_id"])
+        self.h._json = fake
+        self.h.runs["r1"] = self.run
+        self.feed({"event": "approval.request", "prompt_id": "p1", "description": "move file 'a.md' to the trash"},
+                  {"event": "approval.request", "prompt_id": "p2", "description": "move file 'b.md' to the trash"})
+        asyncio.run(self.h.respond("r1", "p1", "approved"))
+        self.assertEqual(sent, ["p1"])  # Hermes refuses p1 itself (409); p2 stays untouched
+        asyncio.run(self.h.respond("r1", "p2", "approved"))
+        self.assertEqual(sent, ["p1", "p2"])
+
 
     def test_two_specialists_at_once(self):
         """Argus asks knowledge and drive in one call: both are named, each step has its owner."""

@@ -1,7 +1,7 @@
-import { Fragment, type ReactNode } from "react";
+import { Fragment, memo, type ReactNode } from "react";
 import { Link } from "react-router";
 import { AlertTriangle, Check, RotateCcw, ShieldAlert, X } from "lucide-react";
-import type { AgentId, AssistantMessage, Delegation, UserMessage } from "../api/types";
+import type { AgentId, Approval, AssistantMessage, Delegation, UserMessage } from "../api/types";
 import { AgentBadge, Button, Spinner } from "../components/ui";
 import { cn, formatDuration } from "../lib/format";
 
@@ -21,7 +21,7 @@ export function RichText({ text }: { text: string }) {
   return (
     <>
       {paras.map((p, i) => (
-        <p key={i} className="whitespace-pre-wrap [&+p]:mt-2.5">
+        <p key={i} className="whitespace-pre-wrap [overflow-wrap:anywhere] [&+p]:mt-2.5">
           {p.split(/(\*\*[^*]+\*\*|`[^`]+`|https:\/\/(?:docs|drive)\.google\.com\/[^\s)>\]]+)/g).map((part, j) =>
             part.startsWith("**") && part.endsWith("**") ? <b key={j} className="font-semibold">{part.slice(2, -2)}</b>
             : part.startsWith("`") && part.endsWith("`") ? <code key={j} className="rounded bg-[#f1f2f5] px-1 font-mono text-[12.5px]">{part.slice(1, -1)}</code>
@@ -34,13 +34,14 @@ export function RichText({ text }: { text: string }) {
   );
 }
 
-export function UserBubble({ m }: { m: UserMessage }) {
+// memo: while an answer streams in, only that one message is drawn again, not the whole chat.
+export const UserBubble = memo(function UserBubble({ m, isNew }: { m: UserMessage; isNew: boolean }) {
   return (
-    <div className="max-w-[85%] animate-rise self-end whitespace-pre-wrap break-words rounded-[16px_16px_4px_16px] bg-ink px-3.5 py-2.5 text-white">
+    <div className={cn("max-w-[85%] self-end whitespace-pre-wrap rounded-[16px_16px_4px_16px] bg-ink px-3.5 py-2.5 text-white [overflow-wrap:anywhere]", isNew && "animate-rise", m.unsent && "opacity-60")}>
       {m.text}
     </div>
   );
-}
+});
 
 function DelegationChip({ d, liveSteps }: { d: Delegation; liveSteps: number }) {
   const who = [d.agent, ...(d.also ?? [])].join(" + ");
@@ -60,37 +61,37 @@ function withPaths(text: string): ReactNode {
   );
 }
 
-export function AssistantBlock({ m, liveSteps, onApprove, busyApproval }: {
-  m: AssistantMessage; liveSteps: number; onApprove: (choice: "approved" | "denied") => void; busyApproval: boolean;
+/** What to say while there is no text yet. Never nothing: a blank gap looks like a crash. */
+function progress(m: AssistantMessage): string | null {
+  if (m.status !== "thinking" || m.approvals?.some((a) => a.state === "pending")) return null;
+  if (!m.delegation) return "Thinking…";
+  return m.delegation.status === "running" ? WORKING[m.delegation.agent] : "Argus is writing the answer…";
+}
+
+export const AssistantBlock = memo(function AssistantBlock({ m, isNew, liveSteps, onDecide }: {
+  m: AssistantMessage; isNew: boolean; liveSteps: number; onDecide: (approvalId: string, choice: "approved" | "denied") => void;
 }) {
-  const thinking = m.status === "thinking" && !m.text && !m.approval;
+  const busy = progress(m);
   return (
-    <div className="flex animate-rise flex-col gap-2">
+    <div className={cn("flex flex-col gap-2", isNew && "animate-rise")}>
       <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted">
         <b className="text-ink">Argus</b>
         {m.delegation && <DelegationChip d={m.delegation} liveSteps={liveSteps} />}
       </div>
 
-      {thinking && !m.delegation && (
-        <div className="flex items-center gap-2 text-muted"><Spinner className="h-3.5 w-3.5" /> Thinking…</div>
-      )}
-      {thinking && m.delegation?.status === "running" && (
-        <div className="text-muted">{WORKING[m.delegation.agent]}</div>
-      )}
+      {m.approvals?.map((a) => <ApprovalCard key={a.id} approval={a} onDecide={onDecide} />)}
 
-      {m.approval && (
-        <ApprovalCard approval={m.approval} onDecide={onApprove} busy={busyApproval} />
-      )}
+      {busy && <div role="status" className="flex items-center gap-2 text-muted"><Spinner className="h-3.5 w-3.5" /> {busy}</div>}
 
       {m.text && <div className="text-ink"><RichText text={m.text} />{m.status === "streaming" && <span className="ml-0.5 inline-block h-4 w-[2px] translate-y-[3px] animate-pulse-dot bg-ink" aria-hidden />}</div>}
 
       {m.report && (m.report.done.length > 0 || m.report.notDone.length > 0) && (
         <div className="flex flex-col gap-1.5 rounded-xl border border-line px-3.5 py-2.5 text-[13px]">
           {m.report.done.map((d, i) => (
-            <div key={`d${i}`} className="flex gap-2"><Check size={16} className="mt-0.5 shrink-0 text-knowledge-solid" aria-hidden /><div><b>Done:</b> {withPaths(d)}</div></div>
+            <div key={`d${i}`} className="flex gap-2"><Check size={16} className="mt-0.5 shrink-0 text-knowledge-solid" aria-hidden /><div className="min-w-0 [overflow-wrap:anywhere]"><b>Done:</b> {withPaths(d)}</div></div>
           ))}
           {m.report.notDone.map((d, i) => (
-            <div key={`n${i}`} className="flex gap-2"><X size={16} className="mt-0.5 shrink-0 text-danger" aria-hidden /><div><b>Not done:</b> {withPaths(d)}</div></div>
+            <div key={`n${i}`} className="flex gap-2"><X size={16} className="mt-0.5 shrink-0 text-danger" aria-hidden /><div className="min-w-0 [overflow-wrap:anywhere]"><b>Not done:</b> {withPaths(d)}</div></div>
           ))}
           {m.report.undo && (
             <div className="flex flex-wrap items-center gap-2">
@@ -117,20 +118,24 @@ export function AssistantBlock({ m, liveSteps, onApprove, busyApproval }: {
       )}
 
       {m.status === "error" && (
-        <div className="flex items-center gap-2 text-[13px] text-danger"><AlertTriangle size={15} /> {m.text || "Something went wrong."}</div>
+        <div role="alert" className="flex items-start gap-2 text-[13px] text-danger"><AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden /><span className="min-w-0 [overflow-wrap:anywhere]">{m.error || "Something went wrong."}</span></div>
       )}
+      {m.status === "done" && !m.text && !m.report && <div className="text-muted">Argus finished without writing an answer.</div>}
     </div>
   );
-}
+});
 
-function ApprovalCard({ approval, onDecide, busy }: {
-  approval: NonNullable<AssistantMessage["approval"]>; onDecide: (c: "approved" | "denied") => void; busy: boolean;
-}) {
+const VERDICT: Record<Approval["state"], string> = {
+  pending: "Approval needed", approved: "You approved", denied: "You denied", expired: "Not answered in time, so it wasn't done",
+};
+
+function ApprovalCard({ approval, onDecide }: { approval: Approval; onDecide: (approvalId: string, c: "approved" | "denied") => void }) {
   const pending = approval.state === "pending";
+  const busy = !!approval.sending;
   return (
     <div
       role="group"
-      aria-label="Approval needed"
+      aria-label={VERDICT[approval.state]}
       className={cn(
         "flex flex-col gap-2.5 rounded-xl border p-4 transition-colors",
         pending ? "border-warn-line bg-warn-bg" : "border-line bg-subtle",
@@ -138,17 +143,17 @@ function ApprovalCard({ approval, onDecide, busy }: {
     >
       <div className="flex items-center gap-2 font-semibold">
         <ShieldAlert size={18} className={pending ? "text-files" : "text-muted"} aria-hidden />
-        {pending ? "Approval needed" : approval.state === "approved" ? "You approved" : "You denied"}
+        {VERDICT[approval.state]}
       </div>
-      <div>
+      <div className="[overflow-wrap:anywhere]">
         <span className="capitalize">{approval.agent}</span> wants to <b>{approval.action}</b>{" "}
         <span className="rounded border border-warn-line bg-surface px-1.5 py-px font-mono text-[12.5px]">{approval.path}</span>
       </div>
-      <div className="text-[13px] text-muted">{approval.detail}</div>
+      <div className="text-[13px] text-muted [overflow-wrap:anywhere]">{approval.detail}</div>
       {pending && (
         <div className="flex flex-wrap gap-2">
-          <Button variant="dark" disabled={busy} onClick={() => onDecide("approved")}>{busy ? <Spinner className="h-3.5 w-3.5" /> : null}Approve</Button>
-          <Button variant="outline" disabled={busy} onClick={() => onDecide("denied")}>Deny</Button>
+          <Button variant="dark" disabled={busy} onClick={() => onDecide(approval.id, "approved")}>{busy ? <Spinner className="h-3.5 w-3.5" /> : null}Approve</Button>
+          <Button variant="outline" disabled={busy} onClick={() => onDecide(approval.id, "denied")}>Deny</Button>
         </div>
       )}
     </div>

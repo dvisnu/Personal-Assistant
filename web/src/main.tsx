@@ -8,7 +8,7 @@ import "@fontsource/jetbrains-mono/400.css";
 import "@fontsource/jetbrains-mono/500.css";
 import "./index.css";
 import { ApiProvider, ToastProvider } from "./lib/context";
-import { Logo, Shell } from "./components/Shell";
+import { Logo, Page, Shell } from "./components/Shell";
 import { ChatIndex, ChatPage } from "./chat/ChatPage";
 import { FilesPage } from "./pages/FilesPage";
 import { KnowledgePage } from "./pages/KnowledgePage";
@@ -22,10 +22,15 @@ const router = createBrowserRouter([
       { index: true, element: <Navigate to="/chat" replace /> },
       { path: "chat", element: <ChatIndex /> },
       { path: "chat/:chatId", element: <ChatPage /> },
-      { path: "files", element: <FilesPage /> },
-      { path: "knowledge", element: <KnowledgePage /> },
-      { path: "agents", element: <AgentsPage /> },
-      { path: "connections", element: <ConnectionsPage /> },
+      {
+        element: <Page />,
+        children: [
+          { path: "files", element: <FilesPage /> },
+          { path: "knowledge", element: <KnowledgePage /> },
+          { path: "agents", element: <AgentsPage /> },
+          { path: "connections", element: <ConnectionsPage /> },
+        ],
+      },
       { path: "*", element: <Navigate to="/chat" replace /> },
     ],
   },

@@ -76,6 +76,12 @@
   button:not(:disabled), [role="button"]:not([aria-disabled="true"]) { cursor: pointer; }
   ::selection { background: #dbe4fd; }
   dialog::backdrop { background: rgb(21 23 28 / 0.45); }
+  * { scrollbar-width: thin; scrollbar-color: #c9cdd5 transparent; }
+}
+
+/* Buttons that show up when you point at a table row. Touch screens can't point: always visible there. */
+@media (hover: hover) and (width >= 48rem) {
+  tr:not(:hover, :focus-within) .row-actions { opacity: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

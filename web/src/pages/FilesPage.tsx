@@ -4,10 +4,12 @@ import {
   ChevronRight, FileText, Folder, FolderInput, FolderPlus, MessageSquare, Pencil, RotateCcw, Trash2, Upload, X,
   FilePlus2, FileType2, FileArchive, Eraser,
 } from "lucide-react";
-import type { FileContent, FileEntry, FolderNode, TrashItem } from "../api/types";
+import type { FileEntry, FolderNode, TrashItem } from "../api/types";
 import { useApi, useToast } from "../lib/context";
 import { cn, errorText, formatSize, formatWhen, nameOf, parentOf } from "../lib/format";
-import { Button, Card, Dialog, Empty, Field, Skeleton, Spinner, inputClass } from "../components/ui";
+import { setQuery, useQuery } from "../lib/query";
+import { useMounted } from "../lib/scroll";
+import { Button, Card, Dialog, Empty, Field, LoadError, Skeleton, Spinner, inputClass } from "../components/ui";
 
 const KIND_LABEL: Record<string, string> = { md: "Markdown", txt: "Text", docx: "Word", pdf: "PDF", other: "File" };
 const WRITABLE = ["md", "txt", "docx"];
@@ -23,9 +25,27 @@ function flatten(node: FolderNode, depth = 0): { path: string; name: string; dep
   return [{ path: node.path, name: node.name, depth }, ...node.children.flatMap((c) => flatten(c, depth + 1))];
 }
 
+// Unsaved edits, by file. They stay here when you open another file or screen, until saved or cancelled.
+interface Edit { text: string; base: string }
+const edits = new Map<string, Edit>();
+const unsaved = (e?: Edit) => !!e && e.text !== e.base;
+window.addEventListener("beforeunload", (e) => { if ([...edits.values()].some(unsaved)) e.preventDefault(); });
+
+const within = (path: string, parent: string) => path === parent || path.startsWith(`${parent}/`);
+
+/** A file or folder got a new path: its unsaved edits go with it. */
+function moveEdits(from: string, to: string) {
+  for (const [p, e] of [...edits]) if (within(p, from)) { edits.delete(p); edits.set(to + p.slice(from.length), e); }
+}
+function dropEdits(path: string) {
+  for (const p of [...edits.keys()]) if (within(p, path)) edits.delete(p);
+}
+
+const DEFAULT_FOLDER = "samples/travel";
+
 type DialogState =
   | { kind: "note" } | { kind: "folder" } | { kind: "rename"; entry: FileEntry } | { kind: "move"; entry: FileEntry }
-  | { kind: "delete"; entry: FileEntry } | { kind: "erase"; item: TrashItem } | { kind: "save"; path: string; content: string }
+  | { kind: "delete"; entry: FileEntry } | { kind: "erase"; item: TrashItem } | { kind: "save"; path: string; content: string; saved: () => void }
   | null;
 
 export function FilesPage() {
@@ -34,14 +54,17 @@ export function FilesPage() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const filePath = params.get("file");
-  const folder = params.get("folder") ?? (filePath ? parentOf(filePath) : "samples/travel");
+  const { data: tree, error: treeError } = useQuery("tree", () => api.files.tree(), { version: storageVersion });
+  const folders = useMemo(() => (tree ? flatten(tree) : []), [tree]);
+  const start = tree && !folders.some((f) => f.path === DEFAULT_FOLDER) ? "" : DEFAULT_FOLDER; // no samples: start at the top
+  const folder = params.get("folder") ?? (filePath ? parentOf(filePath) : start);
   const showTrash = params.get("trash") === "1";
   const line = Number(params.get("line")) || null;
 
-  const [tree, setTree] = useState<FolderNode | null>(null);
-  const [entries, setEntries] = useState<FileEntry[] | null>(null);
-  const [listError, setListError] = useState<string | null>(null);
-  const [trash, setTrash] = useState<TrashItem[]>([]);
+  const list = useQuery(`list:${folder}`, () => api.files.list(folder), { version: storageVersion, keep: true, on: !!tree || !!treeError || params.has("folder") || !!filePath });
+  const { data: trash, error: trashError, reload: reloadTrash } = useQuery("trash", () => api.files.trash(), { version: storageVersion });
+  const [acting, setActing] = useState(false);
+  const mounted = useMounted();
   const [dialog, setDialog] = useState<DialogState>(null);
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -57,18 +80,12 @@ export function FilesPage() {
     setParams(p);
   }, [folder, setParams]);
 
-  useEffect(() => {
-    let alive = true;
-    api.files.tree().then((t) => alive && setTree(t));
-    api.files.trash().then((t) => alive && setTrash(t));
-    if (!showTrash) {
-      setListError(null);
-      api.files.list(folder).then((e) => alive && setEntries(e)).catch((e) => { if (alive) { setEntries([]); setListError(errorText(e)); } });
-    }
-    return () => { alive = false; };
-  }, [api, folder, showTrash, storageVersion]);
-
+  /** Do it, reload what's on screen, then `success`. One at a time: a double click acts once. */
+  const running = useRef(false);
   async function act<T>(fn: () => Promise<T>, success: (r: T) => void) {
+    if (running.current) return false;
+    running.current = true;
+    setActing(true);
     try {
       const r = await fn();
       storageChanged();
@@ -77,28 +94,41 @@ export function FilesPage() {
     } catch (e) {
       toast({ title: "Not done", body: errorText(e), tone: "error" });
       return false;
+    } finally {
+      running.current = false;
+      setActing(false);
     }
+  }
+
+  /** The open file may be the one that moved, or sit inside a folder that did. */
+  function follow(from: string, to: string) {
+    moveEdits(from, to);
+    if (!mounted.current || !filePath || !within(filePath, from)) return;
+    const next = to + filePath.slice(from.length);
+    go({ folder: parentOf(next), file: next });
   }
 
   async function restore(item: TrashItem, quiet = false) {
     await act(() => api.files.restore(item.id), (r) => { if (!quiet) toast({ title: "Restored", body: r.restored }); });
   }
 
-  async function upload(list: File[]) {
-    if (!list.length) return;
+  async function upload(chosen: File[]) {
+    if (!chosen.length) return;
     setUploading(true);
-    await act(() => api.files.upload(folder, list), (r) => toast({ title: `Uploaded ${r.length} file${r.length === 1 ? "" : "s"}`, body: r.map((x) => x.path).join(", ") }));
+    await act(() => api.files.upload(folder, chosen), (r) => toast({ title: `Uploaded ${r.length} file${r.length === 1 ? "" : "s"}`, body: r.map((x) => x.path).join(", ") }));
     setUploading(false);
   }
 
+  const hasFiles = (e: DragEvent) => e.dataTransfer.types.includes("Files"); // not a dragged piece of text
+
   function onDrop(e: DragEvent) {
+    if (!hasFiles(e)) return;
     e.preventDefault();
     setDragging(false);
     void upload([...e.dataTransfer.files]);
   }
 
   const crumbs = folder ? folder.split("/") : [];
-  const folders = useMemo(() => (tree ? flatten(tree) : []), [tree]);
 
   return (
     <div className="flex flex-col gap-5 px-5 py-6 sm:px-7">
@@ -153,7 +183,7 @@ export function FilesPage() {
               className={cn("mt-2 flex h-9 items-center gap-2 rounded-md border-t border-line-soft px-2 text-left", showTrash ? "bg-files-tint font-semibold text-files" : "text-body hover:bg-[#eceef2]")}
             >
               <Trash2 size={14} aria-hidden />Trash
-              {trash.length > 0 && <span className="ml-auto rounded-full bg-[#eceef2] px-1.5 text-[11px] font-semibold text-body">{trash.length}</span>}
+              {!!trash?.length && <span className="ml-auto rounded-full bg-[#eceef2] px-1.5 text-[11px] font-semibold text-body">{trash.length}</span>}
             </button>
           </nav>
         </Card>
@@ -161,11 +191,11 @@ export function FilesPage() {
         {/* table */}
         <div className="flex min-w-0 flex-[999_1_460px] flex-col gap-3">
           {showTrash ? (
-            <TrashTable items={trash} onRestore={(i) => void restore(i)} onErase={(item) => setDialog({ kind: "erase", item })} />
+            <TrashTable items={trash} error={trashError} onRetry={() => void reloadTrash()} busy={acting} onRestore={(i) => void restore(i)} onErase={(item) => setDialog({ kind: "erase", item })} />
           ) : (
             <div
-              onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
-              onDragLeave={() => setDragging(false)}
+              onDragOver={(e) => { if (hasFiles(e)) { e.preventDefault(); setDragging(true); } }}
+              onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false); }}
               onDrop={onDrop}
               className={cn("relative rounded-xl transition-shadow", dragging && "ring-2 ring-accent ring-offset-2 ring-offset-ground")}
             >
@@ -175,8 +205,10 @@ export function FilesPage() {
                 </div>
               )}
               <FileTable
-                entries={entries}
-                error={listError}
+                entries={list.data ?? null}
+                error={list.error ?? null}
+                stale={list.stale}
+                onRetry={() => void list.reload()}
                 selected={filePath}
                 onOpen={(e) => (e.type === "folder" ? go({ folder: e.path }) : go({ folder, file: e.path }))}
                 onRename={(entry) => setDialog({ kind: "rename", entry })}
@@ -192,11 +224,11 @@ export function FilesPage() {
         {/* preview */}
         {!showTrash && filePath && (
           <Preview
-            key={`${filePath}:${storageVersion}`}
+            key={filePath}
             path={filePath}
             line={line}
             onClose={() => go({ folder })}
-            onSave={(content) => setDialog({ kind: "save", path: filePath, content })}
+            onSave={(content, saved) => setDialog({ kind: "save", path: filePath, content, saved })}
             onAsk={() => navigate(`/chat?ask=${encodeURIComponent(`What does ${filePath} say?`)}`)}
           />
         )}
@@ -204,14 +236,14 @@ export function FilesPage() {
 
       {/* ---------- dialogs ---------- */}
       <NewNoteDialog open={dialog?.kind === "note"} folder={folder} onClose={() => setDialog(null)}
-        onCreate={(path, content) => act(() => api.files.write(path, content, "create"), (r) => { setDialog(null); toast({ title: "Created", body: r.path }); go({ folder, file: r.path }); })} />
+        onCreate={(path, content) => act(() => api.files.write(path, content, "create"), (r) => { setDialog(null); toast({ title: "Created", body: r.path }); if (mounted.current) go({ folder, file: r.path }); })} />
 
-      <NameDialog
-        open={dialog?.kind === "folder"} title="New folder" label="Folder name" submit="Create folder" initial=""
+      {dialog?.kind === "folder" && <NameDialog
+        open title="New folder" label="Folder name" submit="Create folder" initial=""
         hint={<>Inside <span className="font-mono">{folder || "storage"}</span></>}
         onClose={() => setDialog(null)}
         onSubmit={(name) => act(() => api.files.mkdir(folder ? `${folder}/${name}` : name), (r) => { setDialog(null); toast({ title: "Folder created", body: r.path }); })}
-      />
+      />}
 
       {dialog?.kind === "rename" && (
         <NameDialog
@@ -221,7 +253,7 @@ export function FilesPage() {
           onSubmit={(name) => act(() => api.files.move(dialog.entry.path, parentOf(dialog.entry.path) ? `${parentOf(dialog.entry.path)}/${name}` : name), (r) => {
             setDialog(null);
             toast({ title: "Renamed", body: `${dialog.entry.path} → ${r.path}` });
-            if (filePath === dialog.entry.path) go({ folder, file: r.path });
+            follow(dialog.entry.path, r.path);
           })}
         />
       )}
@@ -231,6 +263,7 @@ export function FilesPage() {
           onMove={(dest) => act(() => api.files.move(dialog.entry.path, dest ? `${dest}/${dialog.entry.name}` : dialog.entry.name), (r) => {
             setDialog(null);
             toast({ title: "Moved", body: r.path });
+            follow(dialog.entry.path, r.path);
           })} />
       )}
 
@@ -239,10 +272,11 @@ export function FilesPage() {
           description={<>The {dialog.entry.type} goes to <span className="font-mono">storage/.trash/</span>. You can restore it from the Trash.</>}
           footer={<>
             <Button onClick={() => setDialog(null)}>Cancel</Button>
-            <Button variant="dark" onClick={() => void act(() => api.files.remove(dialog.entry.path), async (r) => {
+            <Button variant="dark" disabled={acting} onClick={() => void act(() => api.files.remove(dialog.entry.path), async (r) => {
               setDialog(null);
-              if (filePath === dialog.entry.path) go({ folder });
-              const items = await api.files.trash();
+              dropEdits(dialog.entry.path);
+              if (mounted.current && filePath && within(filePath, dialog.entry.path)) go({ folder });
+              const items = await api.files.trash().catch(() => []); // only needed for the Undo button
               const rec = items.find((t) => `.trash/${t.id}` === r.trash);
               toast({ title: "Moved to trash", body: r.deleted, action: rec ? { label: "Undo", run: () => void restore(rec, true) } : undefined });
             })}><Trash2 size={15} aria-hidden />Move to trash</Button>
@@ -258,7 +292,7 @@ export function FilesPage() {
           description="This can't be undone. The item is removed from the trash and from your disk."
           footer={<>
             <Button onClick={() => setDialog(null)}>Cancel</Button>
-            <Button variant="danger" onClick={() => void act(() => api.files.erase(dialog.item.id), () => { setDialog(null); toast({ title: "Erased", body: dialog.item.originalPath }); })}>
+            <Button variant="danger" disabled={acting} onClick={() => void act(() => api.files.erase(dialog.item.id), () => { setDialog(null); toast({ title: "Erased", body: dialog.item.originalPath }); })}>
               <Eraser size={15} aria-hidden />Erase
             </Button>
           </>}>
@@ -271,8 +305,9 @@ export function FilesPage() {
           description={<>The current version of <span className="font-mono">{dialog.path}</span> is kept in the trash, so you can get it back.{dialog.path.endsWith(".docx") && " Word formatting is replaced by simple headings and bullets."}</>}
           footer={<>
             <Button onClick={() => setDialog(null)}>Cancel</Button>
-            <Button variant="dark" onClick={() => void act(() => api.files.write(dialog.path, dialog.content, "overwrite"), (r) => {
+            <Button variant="dark" disabled={acting} onClick={() => void act(() => api.files.write(dialog.path, dialog.content, "overwrite"), (r) => {
               setDialog(null);
+              dialog.saved();
               toast({ title: "Saved", body: r.previousVersion ? `Old version: ${r.previousVersion}` : r.path });
             })}>Save</Button>
           </>} />
@@ -283,13 +318,14 @@ export function FilesPage() {
 
 // ---------------------------------------------------------------- file table
 
-function FileTable({ entries, error, selected, onOpen, onRename, onMove, onDelete }: {
-  entries: FileEntry[] | null; error: string | null; selected: string | null;
+function FileTable({ entries, error, stale, selected, onRetry, onOpen, onRename, onMove, onDelete }: {
+  entries: FileEntry[] | null; error: string | null; stale: boolean; selected: string | null; onRetry: () => void;
   onOpen: (e: FileEntry) => void; onRename: (e: FileEntry) => void; onMove: (e: FileEntry) => void; onDelete: (e: FileEntry) => void;
 }) {
   return (
     <div className="overflow-x-auto rounded-xl border border-line bg-surface">
-      <table className="w-full min-w-[560px] border-separate border-spacing-0 text-[13px]">
+      {/* stale: still the previous folder's files, so look but don't click */}
+      <table inert={stale} className={cn("w-full min-w-[560px] border-separate border-spacing-0 text-[13px] transition-opacity", stale && "opacity-60")}>
         <thead>
           <tr className="text-left text-[12px] text-muted">
             <th scope="col" className="w-[46%] border-b border-line bg-subtle px-3.5 py-2.5 font-semibold">Name</th>
@@ -300,10 +336,12 @@ function FileTable({ entries, error, selected, onOpen, onRename, onMove, onDelet
           </tr>
         </thead>
         <tbody>
-          {!entries ? [1, 2, 3].map((i) => (
+          {error ? (
+            <tr><td colSpan={5}><LoadError title="Couldn't open this folder" error={error} onRetry={onRetry} /></td></tr>
+          ) : !entries ? [1, 2, 3].map((i) => (
             <tr key={i}><td colSpan={5} className="px-3.5 py-3"><Skeleton className="h-5" /></td></tr>
           )) : entries.length === 0 ? (
-            <tr><td colSpan={5}><Empty icon={<Folder size={28} />} title={error ? "Couldn't open this folder" : "This folder is empty"}>{error ?? "Upload files or create a note to fill it."}</Empty></td></tr>
+            <tr><td colSpan={5}><Empty icon={<Folder size={28} />} title="This folder is empty">Upload files or create a note to fill it.</Empty></td></tr>
           ) : entries.map((e) => {
             const active = e.path === selected;
             return (
@@ -318,7 +356,7 @@ function FileTable({ entries, error, selected, onOpen, onRename, onMove, onDelet
                 <td className="whitespace-nowrap border-b border-line-soft px-3.5 text-muted group-last:border-0">{e.type === "folder" ? `${e.size} item${e.size === 1 ? "" : "s"}` : formatSize(e.size)}</td>
                 <td className="whitespace-nowrap border-b border-line-soft px-3.5 text-muted group-last:border-0">{formatWhen(e.modified)}</td>
                 <td className="border-b border-line-soft px-2 group-last:border-0">
-                  <div className="flex justify-end gap-0.5 opacity-100 transition-opacity md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100">
+                  <div className="flex justify-end row-actions gap-0.5 transition-opacity">
                     <IconButton label={`Rename ${e.name}`} onClick={() => onRename(e)}><Pencil size={15} /></IconButton>
                     <IconButton label={`Move ${e.name}`} onClick={() => onMove(e)}><FolderInput size={15} /></IconButton>
                     <IconButton label={`Delete ${e.name}`} onClick={() => onDelete(e)} danger><Trash2 size={15} /></IconButton>
@@ -344,7 +382,7 @@ function IconButton({ label, onClick, children, danger }: { label: string; onCli
 
 // ---------------------------------------------------------------- trash
 
-function TrashTable({ items, onRestore, onErase }: { items: TrashItem[]; onRestore: (i: TrashItem) => void; onErase: (i: TrashItem) => void }) {
+function TrashTable({ items, error, busy, onRetry, onRestore, onErase }: { items: TrashItem[] | undefined; error?: string; busy: boolean; onRetry: () => void; onRestore: (i: TrashItem) => void; onErase: (i: TrashItem) => void }) {
   return (
     <div className="overflow-x-auto rounded-xl border border-line bg-surface">
       <table className="w-full min-w-[600px] border-separate border-spacing-0 text-[13px]">
@@ -357,7 +395,9 @@ function TrashTable({ items, onRestore, onErase }: { items: TrashItem[]; onResto
           </tr>
         </thead>
         <tbody>
-          {items.length === 0 ? (
+          {!items ? (
+            <tr><td colSpan={4} className="px-3.5 py-3">{error ? <LoadError title="Couldn't load the trash" error={error} onRetry={onRetry} /> : <Skeleton className="h-5" />}</td></tr>
+          ) : items.length === 0 ? (
             <tr><td colSpan={4}><Empty icon={<Trash2 size={28} />} title="The trash is empty">Deleted files and replaced versions show up here until you erase them.</Empty></td></tr>
           ) : items.map((t) => (
             <tr key={t.id} className="group hover:bg-subtle">
@@ -371,7 +411,7 @@ function TrashTable({ items, onRestore, onErase }: { items: TrashItem[]; onResto
               <td className="border-b border-line-soft px-3.5 text-muted group-last:border-0">{formatWhen(t.deletedAt)}</td>
               <td className="border-b border-line-soft px-3 group-last:border-0">
                 <div className="flex justify-end gap-1.5">
-                  <Button size="sm" onClick={() => onRestore(t)}><RotateCcw size={14} aria-hidden />Restore</Button>
+                  <Button size="sm" disabled={busy} onClick={() => onRestore(t)}><RotateCcw size={14} aria-hidden />Restore</Button>
                   <Button size="sm" variant="danger" onClick={() => onErase(t)}>Erase</Button>
                 </div>
               </td>
@@ -385,18 +425,24 @@ function TrashTable({ items, onRestore, onErase }: { items: TrashItem[]; onResto
 
 // ---------------------------------------------------------------- preview / edit
 
-function Preview({ path, line, onClose, onSave, onAsk }: { path: string; line: number | null; onClose: () => void; onSave: (c: string) => void; onAsk: () => void }) {
-  const { api } = useApi();
-  const [content, setContent] = useState<FileContent | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
-  const [text, setText] = useState("");
-  const target = useRef<HTMLSpanElement>(null);
+function Preview({ path, line, onClose, onSave, onAsk }: { path: string; line: number | null; onClose: () => void; onSave: (c: string, saved: () => void) => void; onAsk: () => void }) {
+  const { api, storageVersion } = useApi();
+  const { data: content, error, reload } = useQuery(`read:${path}`, () => api.files.read(path), { version: storageVersion });
+  const [edit, setEditState] = useState(() => edits.get(path));
+  const setEdit = (e: Edit | undefined) => {
+    if (e) edits.set(path, e); else edits.delete(path);
+    setEditState(e);
+  };
+  const current = content?.lines.join("\n");
+  const changedUnderneath = !!edit && current !== undefined && current !== edit.base;
 
+  // Bring the cited line into view inside the text box, without moving the page around it.
+  const target = useRef<HTMLSpanElement>(null);
+  const loaded = !!content;
   useEffect(() => {
-    api.files.read(path).then((c) => { setContent(c); setText(c.lines.join("\n")); }).catch((e) => setError(errorText(e)));
-  }, [api, path]);
-  useEffect(() => { target.current?.scrollIntoView({ block: "center" }); }, [content]);
+    const el = target.current, box = el?.closest("pre");
+    if (el && box) box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - (box.clientHeight - el.clientHeight) / 2;
+  }, [loaded, line]);
 
   const width = String(content?.lines.length ?? 1).length;
   return (
@@ -404,22 +450,23 @@ function Preview({ path, line, onClose, onSave, onAsk }: { path: string; line: n
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <h2 className="truncate font-mono text-[13px] font-medium">{nameOf(path)}</h2>
-          <div className="text-[11px] text-muted">{editing ? "editing" : "preview"}{content && !content.editable && " · read-only type"}</div>
+          <div className="text-[11px] text-muted">{edit ? (unsaved(edit) ? "editing · not saved yet" : "editing") : "preview"}{content && !content.editable && " · read-only type"}</div>
         </div>
         <button aria-label="Close preview" onClick={onClose} className="-m-1 grid h-8 w-8 place-items-center rounded-md text-faint hover:bg-ground hover:text-ink"><X size={16} /></button>
       </div>
 
-      {error ? <div className="text-[13px] text-danger">{error}</div> : !content ? <Skeleton className="h-48" /> : editing ? (
-        <textarea aria-label={`Edit ${nameOf(path)}`} value={text} onChange={(e) => setText(e.target.value)} spellCheck={false}
+      {changedUnderneath && <div role="status" className="rounded-lg bg-warn-bg px-2.5 py-2 text-[12px] text-files">This file changed after you started editing. Saving replaces that version; it goes to the trash.</div>}
+      {edit ? (
+        <textarea aria-label={`Edit ${nameOf(path)}`} autoFocus value={edit.text} onChange={(e) => setEdit({ ...edit, text: e.target.value })} spellCheck={false}
           className="min-h-[320px] w-full resize-y rounded-lg border border-control bg-subtle p-3 font-mono text-[12px] leading-[1.7] focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20" />
-      ) : (
-        <pre className="max-h-[56vh] overflow-auto rounded-lg bg-subtle p-3 font-mono text-[12px] leading-[1.7] text-body">
+      ) : error ? <LoadError title="Couldn't open this file" error={error} onRetry={() => void reload()} /> : !content ? <Skeleton className="h-48" /> : (
+        <pre className="max-h-[56vh] overflow-auto overscroll-contain rounded-lg bg-subtle p-3 font-mono text-[12px] leading-[1.7] text-body">
           {content.lines.map((l, i) => {
             const hit = line === i + 1;
             return (
               <span key={i} ref={hit ? target : undefined} className={cn("flex", hit && "-mx-3 bg-knowledge-tint px-3")}>
                 <span className="mr-3 shrink-0 select-none text-right text-faint" style={{ width: `${width}ch` }}>{i + 1}</span>
-                <span className="whitespace-pre-wrap break-words">{l || " "}</span>
+                <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{l || " "}</span>
               </span>
             );
           })}
@@ -427,19 +474,22 @@ function Preview({ path, line, onClose, onSave, onAsk }: { path: string; line: n
       )}
 
       <div className="flex flex-wrap gap-2">
-        {editing ? (
+        {edit ? (
           <>
-            <Button variant="dark" onClick={() => onSave(text)} disabled={text === content?.lines.join("\n")}>Save</Button>
-            <Button onClick={() => { setEditing(false); setText(content?.lines.join("\n") ?? ""); }}>Cancel</Button>
+            <Button variant="dark" disabled={edit.text === current} onClick={() => onSave(edit.text, () => {
+              if (content) setQuery(`read:${path}`, { ...content, lines: edit.text.split("\n") }); // no flash of the old text
+              setEdit(undefined);
+            })}>Save</Button>
+            <Button onClick={() => setEdit(undefined)}>{unsaved(edit) ? "Discard changes" : "Cancel"}</Button>
           </>
         ) : (
           <>
             <Button variant="dark" onClick={onAsk}><MessageSquare size={15} aria-hidden />Ask Argus about this</Button>
-            {content?.editable && WRITABLE.includes(path.split(".").pop() ?? "") && <Button onClick={() => setEditing(true)}><Pencil size={15} aria-hidden />Edit</Button>}
+            {content?.editable && WRITABLE.includes(path.split(".").pop() ?? "") && <Button onClick={() => setEdit({ text: current!, base: current! })}><Pencil size={15} aria-hidden />Edit</Button>}
           </>
         )}
       </div>
-      <div className="text-[12px] text-muted">{editing ? "Saving keeps the old version in the trash." : <>Argus cites it as <span className="font-mono">{path.replace(/^samples\//, "")}:line</span>. <Link className="text-accent hover:underline" to={`/knowledge?q=${encodeURIComponent(nameOf(path).replace(/\.\w+$/, "").replace(/[-_]/g, " "))}`}>Search similar</Link></>}</div>
+      <div className="text-[12px] text-muted">{edit ? "Saving keeps the old version in the trash." : <>Argus cites it as <span className="font-mono">{path.replace(/^samples\//, "")}:line</span>. <Link className="text-accent hover:underline" to={`/knowledge?q=${encodeURIComponent(nameOf(path).replace(/\.\w+$/, "").replace(/[-_]/g, " "))}`}>Search similar</Link></>}</div>
     </Card>
   );
 }
@@ -458,7 +508,7 @@ function NewNoteDialog({ open, folder, onClose, onCreate }: { open: boolean; fol
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!clean || invalid) return;
+    if (!clean || invalid || busy) return;
     setBusy(true);
     const file = `${clean}.${ext}`;
     await onCreate(folder ? `${folder}/${file}` : file, content);
@@ -502,7 +552,7 @@ function NameDialog({ open, title, label, submit, initial, hint, onClose, onSubm
   const invalid = v.startsWith(".") || /[\\/:*?"<>|]/.test(v);
   return (
     <Dialog open={open} onClose={onClose} title={title}>
-      <form className="flex flex-col gap-4" onSubmit={async (e) => { e.preventDefault(); if (!v || invalid) return; setBusy(true); await onSubmit(v); setBusy(false); }}>
+      <form className="flex flex-col gap-4" onSubmit={async (e) => { e.preventDefault(); if (!v || invalid || busy) return; setBusy(true); await onSubmit(v); setBusy(false); }}>
         <Field id="name-input" label={label} hint={hint} error={invalid ? "Names can't start with a dot or contain \\ / : * ? \" < > |" : null}>
           <input id="name-input" autoFocus className={inputClass} value={name} onChange={(e) => setName(e.target.value)}
             onFocus={(e) => { const dot = e.target.value.lastIndexOf("."); e.target.setSelectionRange(0, dot > 0 ? dot : e.target.value.length); }} />

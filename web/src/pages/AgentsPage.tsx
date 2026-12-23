@@ -1,9 +1,10 @@
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useRef, type ReactNode } from "react";
 import { Check, FileCode2, Sparkles } from "lucide-react";
-import type { AgentId, AgentInfo, Guard, Skill } from "../api/types";
+import type { AgentId } from "../api/types";
 import { useApi } from "../lib/context";
 import { cn } from "../lib/format";
-import { AGENT_DOT, AGENT_TEXT, Button, Card, CardTitle, PageHeader, Skeleton } from "../components/ui";
+import { useKept, useQuery } from "../lib/query";
+import { AGENT_DOT, AGENT_TEXT, Button, Card, CardTitle, LoadError, PageHeader, Skeleton } from "../components/ui";
 import { BudgetCard } from "../chat/TracePanel";
 
 /** Inline `code` and **bold** inside one line of SOUL.md. */
@@ -48,18 +49,22 @@ function Soul({ text }: { text: string }) {
 
 export function AgentsPage() {
   const { api } = useApi();
-  const [agents, setAgents] = useState<AgentInfo[] | null>(null);
-  const [guards, setGuards] = useState<Guard[]>([]);
-  const [skills, setSkills] = useState<Skill[]>([]);
-  const [selected, setSelected] = useState<AgentId>("files");
-
-  useEffect(() => {
-    api.agents.list().then(setAgents);
-    api.agents.guards().then(setGuards);
-    api.agents.skills().then(setSkills);
-  }, [api]);
+  const { data: agents, error, reload } = useQuery("agents", () => api.agents.list());
+  const { data: guards } = useQuery("guards", () => api.agents.guards());
+  const { data: skills } = useQuery("skills", () => api.agents.skills());
+  const [selected, setSelected] = useKept<AgentId>("agents.selected", "files");
+  const instructions = useRef<HTMLDivElement>(null);
 
   const soul = agents?.find((a) => a.id === selected);
+
+  function view(id: AgentId) {
+    setSelected(id);
+    // the text is below the table, often off screen: without this the button seems to do nothing
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    instructions.current?.scrollIntoView({ block: "nearest", behavior: calm ? "auto" : "smooth" });
+  }
+
+  if (error && !agents) return <LoadError title="Couldn't load the agents" error={error} onRetry={() => void reload()} />;
 
   return (
     <div className="flex flex-col gap-5 px-5 py-6 sm:px-7">
@@ -94,7 +99,7 @@ export function AgentsPage() {
                   <div className="flex flex-wrap gap-1">{a.tools.map((t) => <code key={t} className="rounded bg-[#f1f2f5] px-1.5 py-0.5 font-mono text-[11.5px]">{t}</code>)}</div>
                 </td>
                 <td className="border-b border-line-soft px-3.5 py-3 group-last:border-0">
-                  <Button size="sm" variant={selected === a.id ? "dark" : "outline"} aria-pressed={selected === a.id} onClick={() => setSelected(a.id)}>
+                  <Button size="sm" variant={selected === a.id ? "dark" : "outline"} aria-pressed={selected === a.id} onClick={() => view(a.id)}>
                     <FileCode2 size={14} aria-hidden />View
                   </Button>
                 </td>
@@ -105,22 +110,24 @@ export function AgentsPage() {
       </div>
 
       <div className="flex flex-wrap items-start gap-4">
-        <Card className="flex min-w-0 flex-[999_1_520px] flex-col gap-3 p-5" aria-label="Instructions">
+        <div ref={instructions} className="min-w-0 flex-[999_1_520px]">
+        <Card className="flex flex-col gap-3 p-5" aria-label="Instructions">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-mono text-[13px] font-medium">{soul?.soulPath ?? "SOUL.md"}</h2>
             <span className="text-[12px] text-muted">Read-only here · edit in the repo, then run scripts/deploy.py</span>
           </div>
-          <div className="max-h-[480px] overflow-y-auto rounded-lg border border-line-soft bg-subtle p-4">
+          <div key={selected} className="max-h-[480px] overflow-y-auto overscroll-contain rounded-lg border border-line-soft bg-subtle p-4">
             {soul ? <Soul text={soul.soul} /> : <Skeleton className="h-40" />}
           </div>
         </Card>
+        </div>
 
         <div className="flex flex-[1_1_300px] flex-col gap-4">
           <BudgetCard />
           <Card className="flex flex-col gap-3 p-4">
             <CardTitle>Safety guards</CardTitle>
             <ul className="flex flex-col gap-2.5 text-[13px]">
-              {guards.map((g) => (
+              {guards?.map((g) => (
                 <li key={g.name} className="flex gap-2">
                   <Check size={16} className={cn("mt-0.5 shrink-0", g.active ? "text-knowledge-solid" : "text-faint")} aria-label={g.active ? "on" : "off"} />
                   <span><b>{g.name}</b>: {g.description}</span>
@@ -130,7 +137,7 @@ export function AgentsPage() {
           </Card>
           <Card className="flex flex-col gap-3 p-4">
             <CardTitle>Skills</CardTitle>
-            {skills.map((s) => (
+            {skills?.map((s) => (
               <div key={s.name} className="flex gap-2.5">
                 <Sparkles size={16} className="mt-0.5 shrink-0 text-accent" aria-hidden />
                 <div><div className="font-mono text-[13px]">{s.name}</div><div className="text-[13px] text-muted">{s.description}</div></div>

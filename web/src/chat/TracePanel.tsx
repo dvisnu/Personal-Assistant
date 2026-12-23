@@ -1,29 +1,34 @@
-import { useEffect, useState } from "react";
-import { Check, Circle, X } from "lucide-react";
-import type { BudgetLine, TraceStep } from "../api/types";
+import { ArrowDown, Check, Circle, X } from "lucide-react";
+import type { TraceStep } from "../api/types";
 import { useApi } from "../lib/context";
 import { CardTitle, Meter, Spinner } from "../components/ui";
 import { AGENT_TEXT } from "../components/ui";
 import { cn, formatDuration } from "../lib/format";
+import { usePoll, useQuery } from "../lib/query";
+import { useFollowEnd } from "../lib/scroll";
 
-export function TracePanel({ question, steps, running }: { question: string | null; steps: TraceStep[]; running: boolean }) {
+/** The steps scroll on their own and follow the newest one; title and budget stay in place. */
+export function TracePanel({ question, steps, running, inDialog }: { question: string | null; steps: TraceStep[]; running: boolean; inDialog?: boolean }) {
+  const { box, content, atEnd, toEnd } = useFollowEnd({ ready: steps.length > 0 });
   return (
-    <div className="flex flex-col gap-6">
-      <section className="flex flex-col gap-3" aria-label="Live trace">
-        <div className="flex items-center justify-between">
+    <div className={cn("flex flex-col gap-5", !inDialog && "h-full min-h-0")}>
+      <section className="flex min-h-0 flex-1 flex-col gap-3" aria-label="Live trace">
+        <div className="flex shrink-0 items-center justify-between">
           <CardTitle>{running ? "Live trace" : "Last trace"}</CardTitle>
           {running && <span className="flex items-center gap-1.5 text-[12px] text-accent"><Spinner className="h-3 w-3" /> working</span>}
         </div>
         {question ? (
           <>
-            <div className="line-clamp-2 text-[13px] text-muted">{question}</div>
+            <div className="line-clamp-2 shrink-0 text-[13px] text-muted [overflow-wrap:anywhere]" title={question}>{question}</div>
             {steps.length === 0 ? (
-              <div className="text-[13px] text-faint">Argus is reading your message…</div>
+              <div className="text-[13px] text-faint">{running ? "Argus is reading your message…" : "Answered without using any tools."}</div>
             ) : (
-              <ol className="flex flex-col">
+              <div className="relative flex min-h-0 flex-1 flex-col">
+              <div ref={box} data-testid="trace" tabIndex={0} role="region" aria-label="Steps" className={cn("-mr-3 overflow-y-auto overscroll-contain pr-3 [scrollbar-gutter:stable]", inDialog ? "max-h-[45vh]" : "min-h-0 flex-1")}>
+              <div ref={content}><ol className="flex flex-col">
                 {steps.map((s, i) => (
                   <li key={s.id} className={cn("flex gap-2.5 py-2 text-[13px]", i < steps.length - 1 && "border-b border-line")}>
-                    <span className="mt-0.5 shrink-0">
+                    <span className="mt-0.5 flex w-4 shrink-0 justify-center">
                       {s.status === "done" ? <Check size={15} className="text-knowledge-solid" aria-label="done" />
                         : s.status === "error" ? <X size={15} className="text-danger" aria-label="failed or blocked" />
                         : s.status === "waiting" ? <Circle size={15} className="text-faint" aria-label="waiting" />
@@ -34,11 +39,18 @@ export function TracePanel({ question, steps, running }: { question: string | nu
                         <span><b className={AGENT_TEXT[s.agent]}>{s.agent === "argus" ? "Argus" : s.agent}</b> · <span className="font-mono text-[12px]">{s.tool}</span></span>
                         {!!s.durationMs && <span className="shrink-0 font-mono text-[11px] text-faint">{formatDuration(s.durationMs)}</span>}
                       </div>
-                      {s.preview && <div className="break-words font-mono text-[11px] text-muted">{s.preview}</div>}
+                      {s.preview && <div className="line-clamp-3 font-mono text-[11px] text-muted [overflow-wrap:anywhere]" title={s.preview}>{s.preview}</div>}
                     </div>
                   </li>
                 ))}
-              </ol>
+              </ol></div>
+              </div>
+              {!atEnd && (
+                <button onClick={() => toEnd(true)} className="absolute bottom-1 left-1/2 flex h-7 -translate-x-1/2 animate-fade items-center gap-1 rounded-full border border-control bg-surface px-2.5 text-[11px] font-medium shadow-sm hover:bg-subtle">
+                  <ArrowDown size={12} aria-hidden />Latest step
+                </button>
+              )}
+              </div>
             )}
           </>
         ) : (
@@ -52,18 +64,12 @@ export function TracePanel({ question, steps, running }: { question: string | nu
 
 export function BudgetCard({ live }: { live?: boolean }) {
   const { api } = useApi();
-  const [lines, setLines] = useState<BudgetLine[] | null>(null);
-  useEffect(() => {
-    let alive = true;
-    const load = () => api.agents.budget().then((b) => alive && setLines(b)).catch(() => {});
-    void load();
-    const t = setInterval(load, live ? 1500 : 5000);
-    return () => { alive = false; clearInterval(t); };
-  }, [api, live]);
+  const { data: lines, reload } = useQuery("budget", () => api.agents.budget());
+  usePoll(reload, live ? 1500 : 5000);
 
   const tone: Record<string, string> = { nvidia: "bg-accent", lite: "bg-files", embed: "bg-knowledge-solid" };
   return (
-    <section className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4" aria-label="Model budget">
+    <section className="flex shrink-0 flex-col gap-3 rounded-xl border border-line bg-surface p-4" aria-label="Model budget">
       <CardTitle>Model budget</CardTitle>
       {lines ? lines.map((l) => (
         <Meter key={l.id} label={l.label} used={l.used} limit={l.limit} unit={l.per === "minute" ? "per min" : "today"} tone={tone[l.id]} />

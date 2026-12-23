@@ -981,3 +981,26 @@ The audit log was empty.
   that means: a new link, no version history, and the original stays in the trash.
 - **Your own folders:** the agent finds a folder by search and passes its id. It never types a path,
   so it can't save into a folder that only sounds right.
+
+
+## Lesson 18: A UI that doesn't forget (`web/src/chat/store.ts`, `web/src/lib/`)
+
+- **Where state lives decides how long it lives.** React removes a screen when you open another one,
+  and everything stored inside it goes too. The run, its trace and the permission card were stored
+  inside the chat screen, so visiting Agents threw them away while Hermes was still waiting for your
+  answer. Now they live in a store above all screens; a screen only *shows* it.
+- **Events are the truth, the screen is a result.** `reduce.ts` turns run events into what you see.
+  The same events always give the same picture, so a reloaded page asks the server for the events so
+  far, replays them, and continues from there. A dropped connection asks for "everything after 41".
+- **Follow the end, but never fight the reader.** "Scroll to the bottom on every change" pulls you
+  away from what you're reading. The rule now: follow only while you are at the end; only you moving
+  up turns it off. (The old jump upwards: it scrolled to a marker that sat *above* the message box.)
+- **One scroll area per thing.** The whole window used to scroll, so Agents opened halfway down
+  because the chat was. Now the menu, page, chat and trace each scroll on their own.
+- **An old button must not answer a new question.** Hermes drops a permission after 5 minutes. The
+  code then sent your click to "the only one waiting", which could be a different file. Now a card
+  can only answer its own request.
+- **Late answers are normal.** Search A can finish after search B. Whoever asked last wins; the rest
+  is dropped. The same goes for an answer that arrives after you left the page.
+- **Test the bad days.** Hermes off showed demo data next to a working server: noticing that Hermes
+  is off takes 2 s on Windows, and the page gave up after 1.5 s.

@@ -25,6 +25,7 @@ from .config import HERMES_URL, secret
 
 SPECIALISTS = ("research", "knowledge", "files", "news", "weather", "drive")
 CITATION = re.compile(r"((?:[\w.-]+/)*[\w.-]+\.(?:md|txt|docx|pdf)):(\d+)(?:-\d+)?")
+KEEP_RUNS = 50  # finished runs kept in memory, for pages that reload
 REPORT_LINE = re.compile(r"^\s*(?:[-*]\s*)?(Done|Not done|Undo)\s*:\s*(.+)$", re.I)
 
 
@@ -38,6 +39,7 @@ class HermesError(RuntimeError):
 class Run:
     run_id: str
     chat_id: str
+    text: str = ""                       # the message that started it
     events: list[dict] = field(default_factory=list)
     changed: asyncio.Event = field(default_factory=asyncio.Event)
     done: bool = False
@@ -258,8 +260,10 @@ class Hermes:
         data = await self._json("POST", "/v1/runs", json={"input": text, "session_id": chat_id},
                                 headers={"Idempotency-Key": uuid.uuid4().hex})
         run_id = data.get("run_id") or data.get("id")
-        run = Run(run_id=run_id, chat_id=chat_id)
+        run = Run(run_id=run_id, chat_id=chat_id, text=text)
         self.runs[run_id] = run
+        for old in [r.run_id for r in self.runs.values() if r.done][:-KEEP_RUNS]:
+            del self.runs[old]
         asyncio.create_task(self._pump(run))
         # name the chat after its first message, like the demo does
         asyncio.create_task(self._title(chat_id, text))
@@ -506,13 +510,30 @@ class Hermes:
             run.emit({"type": "run.failed", "error": str(msg)})
             run.done = True
 
-    async def events(self, run_id: str) -> AsyncIterator[dict]:
-        """Replay what happened so far, then follow live. Ends with the run."""
+    def latest_run(self, chat_id: str) -> Optional[dict]:
+        """The chat's newest run with everything that happened in it so far. A page that was
+        reloaded uses it to rebuild the trace and approval cards, then follows from there."""
+        run = next((r for r in reversed(list(self.runs.values())) if r.chat_id == chat_id), None)
+        if run is None:
+            return None
+        return {"runId": run.run_id, "text": run.text, "done": run.done, "events": list(run.events),
+                "startedAt": datetime.fromtimestamp(run.started_at).isoformat(timespec="seconds")}
+
+    async def stop(self, run_id: str) -> None:
+        """Ask Hermes to interrupt the run. It answers with run.cancelled on the event stream."""
+        run = self.runs.get(run_id)
+        if run is None:
+            raise HermesError("unknown run (the server may have restarted)", 404)
+        if not run.done:
+            await self._json("POST", f"/v1/runs/{run_id}/stop", json={})
+
+    async def events(self, run_id: str, after: int = 0) -> AsyncIterator[dict]:
+        """Replay what happened so far (from event number `after`), then follow live. Ends with the run."""
         run = self.runs.get(run_id)
         if run is None:
             yield {"type": "run.failed", "error": "unknown run (the server may have restarted)"}
             return
-        sent = 0
+        sent = max(0, after)
         while True:
             while sent < len(run.events):
                 yield run.events[sent]
@@ -535,7 +556,10 @@ class Hermes:
             controls = list(controls.values())
         ev = run.approvals[approval_id]
         control = next((c for c in controls if str(c.get("prompt_id") or c.get("request_id")) == approval_id), None)
-        control = control or (controls[0] if len(controls) == 1 else None)
+        # Hermes may list it under another id. Only the newest request can be that one: an older
+        # card (timed out by now) must never answer the request that came after it.
+        if control is None and len(controls) == 1 and approval_id == list(run.approvals)[-1]:
+            control = controls[0]
         body: dict[str, Any] = {"choice": "once" if choice == "approved" else "deny"}
         if control:
             body["request_id"] = control.get("prompt_id") or control.get("request_id")

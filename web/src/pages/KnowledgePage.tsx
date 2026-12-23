@@ -1,10 +1,11 @@
 import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { AlertTriangle, MessageSquare, RefreshCw, Search } from "lucide-react";
-import type { IndexStatus, SearchHit, SearchMode } from "../api/types";
+import type { SearchHit, SearchMode } from "../api/types";
 import { useApi, useToast } from "../lib/context";
 import { cn, errorText, formatAgo } from "../lib/format";
-import { Button, Card, CardTitle, Empty, PageHeader, Skeleton, Spinner } from "../components/ui";
+import { setQuery, useKept, useQuery } from "../lib/query";
+import { Button, Card, CardTitle, Empty, LoadError, PageHeader, Skeleton, Spinner } from "../components/ui";
 
 const MODES: { id: SearchMode; label: string; hint: string }[] = [
   { id: "hybrid", label: "Hybrid", hint: "Exact words and similar meaning together (default)." },
@@ -38,37 +39,27 @@ export function KnowledgePage() {
   const { api, storageVersion } = useApi();
   const toast = useToast();
   const [params, setParams] = useSearchParams();
-  const [query, setQuery] = useState(params.get("q") ?? "spare key");
-  const [mode, setMode] = useState<SearchMode>((params.get("mode") as SearchMode) || "hybrid");
-  const [hits, setHits] = useState<SearchHit[] | null>(null);
-  const [searched, setSearched] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [index, setIndex] = useState<IndexStatus | null>(null);
-  const [reindexing, setReindexing] = useState(false);
+  // The URL holds the search. Results are kept per search, so coming back here shows them at once
+  // and doesn't spend another embedding request.
+  const searched = params.get("q")?.trim() || "spare key";
+  const mode = MODES.find((m) => m.id === params.get("mode"))?.id ?? "hybrid";
+  const [query, setText] = useState(searched);
+  useEffect(() => setText(searched), [searched]);
+  const { data: hits, error, loading, stale, reload } = useQuery(`search:${mode}:${searched}`, () => api.search.query(searched, mode), { version: storageVersion, once: true, keep: true });
+  const { data: index } = useQuery("index", () => api.search.status(), { version: storageVersion });
+  const [reindexing, setReindexing] = useKept("reindexing", false);
 
-  useEffect(() => { api.search.status().then(setIndex); }, [api, storageVersion]);
-
-  async function run(q: string, m: SearchMode) {
-    if (!q.trim()) return;
-    setLoading(true);
-    try {
-      setHits(await api.search.query(q.trim(), m));
-      setSearched(q.trim());
-      setParams({ q: q.trim(), mode: m }, { replace: true });
-    } catch (e) {
-      toast({ title: "Search failed", body: errorText(e), tone: "error" });
-    } finally {
-      setLoading(false);
-    }
+  function run(q: string, m: SearchMode) {
+    const next = q.trim();
+    if (!next) return;
+    if (next === searched && m === mode) void reload();
+    else setParams({ q: next, mode: m }, { replace: true });
   }
-
-  // search on load and whenever the mode changes
-  useEffect(() => { void run(query, mode); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [mode]);
 
   async function reindex() {
     setReindexing(true);
     try {
-      setIndex(await api.search.reindex());
+      setQuery("index", await api.search.reindex());
       toast({ title: "Index up to date" });
     } catch (e) {
       toast({ title: "Re-index failed", body: errorText(e), tone: "error" });
@@ -85,12 +76,12 @@ export function KnowledgePage() {
       <div className="flex min-w-0 max-w-[820px] flex-[999_1_480px] flex-col gap-5">
         <PageHeader title="Knowledge" description="Search your documents directly. To get an answer written for you, ask Argus." />
 
-        <form role="search" onSubmit={(e: FormEvent) => { e.preventDefault(); void run(query, mode); }} className="flex flex-col gap-2.5">
+        <form role="search" onSubmit={(e: FormEvent) => { e.preventDefault(); run(query, mode); }} className="flex flex-col gap-2.5">
           <label htmlFor="q" className="sr-only">Search your documents</label>
           <div className="flex gap-2">
             <div className="relative flex-1">
               <Search size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-faint" aria-hidden />
-              <input id="q" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="e.g. when is my next doctor appointment"
+              <input id="q" type="search" value={query} onChange={(e) => setText(e.target.value)} placeholder="e.g. when is my next doctor appointment"
                 className="h-12 w-full rounded-xl border border-control bg-surface pl-11 pr-4 text-[15px] placeholder:text-faint focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20" />
             </div>
             <Button type="submit" variant="primary" size="lg" className="h-12 px-6" disabled={loading}>{loading ? <Spinner className="h-4 w-4" /> : "Search"}</Button>
@@ -98,7 +89,7 @@ export function KnowledgePage() {
           <div className="flex flex-wrap items-center gap-2">
             <div role="radiogroup" aria-label="Search mode" className="inline-flex rounded-full border border-control bg-surface p-0.5">
               {MODES.map((m) => (
-                <button key={m.id} type="button" role="radio" aria-checked={mode === m.id} onClick={() => setMode(m.id)}
+                <button key={m.id} type="button" role="radio" aria-checked={mode === m.id} onClick={() => { if (m.id !== mode) run(query || searched, m.id); }}
                   className={cn("h-8 rounded-full px-3.5 text-[13px] font-medium transition-colors", mode === m.id ? "bg-ink text-white" : "text-body hover:bg-subtle")}>
                   {m.label}
                 </button>
@@ -108,16 +99,18 @@ export function KnowledgePage() {
           </div>
         </form>
 
-        {hits === null ? (
+        {error && !loading ? (
+          <Card><LoadError title="Search failed" error={error} onRetry={() => void reload()} /></Card>
+        ) : !hits ? (
           <div className="flex flex-col gap-3">{[1, 2, 3].map((i) => <Skeleton key={i} className="h-24 rounded-xl" />)}</div>
         ) : hits.length === 0 ? (
-          <Card><Empty icon={<Search size={28} />} title={`Nothing found for "${searched}"`}>Try other words, or switch to Meaning to find the same idea said differently.</Empty></Card>
+          <Card className={cn("transition-opacity", stale && "opacity-60")}><Empty icon={<Search size={28} />} title={`Nothing found for "${searched}"`}>Try other words, or switch to Meaning to find the same idea said differently.</Empty></Card>
         ) : (
           <>
             <div className="text-[12px] text-muted">{hits.length} passage{hits.length === 1 ? "" : "s"} in {files.size} file{files.size === 1 ? "" : "s"}</div>
-            <div className={cn("flex flex-col gap-3 transition-opacity", loading && "opacity-60")}>
+            <div className={cn("flex flex-col gap-3 transition-opacity", stale && "opacity-60")}>
               {hits.map((h) => (
-                <article key={`${h.path}:${h.line}`} className={cn("flex animate-rise flex-col gap-2 rounded-xl border bg-surface p-4", h.injectionWarning ? "border-warn-line" : "border-line")}>
+                <article key={`${h.path}:${h.line}`} className={cn("flex flex-col gap-2 rounded-xl border bg-surface p-4", h.injectionWarning ? "border-warn-line" : "border-line")}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <Link to={`/files?file=${encodeURIComponent(h.path)}&line=${h.line}`} className="font-mono text-[13px] text-accent hover:underline">
                       {h.path.replace(/^samples\//, "")}:{h.line}{h.endLine > h.line ? `-${h.endLine}` : ""}
@@ -159,9 +152,9 @@ export function KnowledgePage() {
         <section className="flex flex-col gap-2.5 rounded-xl bg-ink p-4 text-[#e8eaee]">
           <h2 className="font-display text-[15px] font-semibold">Want an answer, not passages?</h2>
           <p className="text-[13px] text-rail-text">The knowledge agent reads these passages and replies with file:line citations.</p>
-          <Link to={`/chat?ask=${encodeURIComponent(searched || query)}`}
+          <Link to={`/chat?ask=${encodeURIComponent(query.trim() || searched)}`}
             className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-surface px-3 text-[13px] font-semibold text-ink transition-colors hover:bg-[#eceef2]">
-            <MessageSquare size={15} aria-hidden /><span className="truncate">Ask Argus "{searched || query}"</span>
+            <MessageSquare size={15} aria-hidden /><span className="min-w-0 truncate">Ask Argus "{query.trim() || searched}"</span>
           </Link>
         </section>
       </aside>

@@ -5,10 +5,11 @@
 
 import type { Api } from "./client";
 import { ApiError } from "./client";
+import { applyToReply } from "./reduce";
 import { SOULS } from "./souls";
 import type {
   AgentId, AgentInfo, ApprovalRequest, AssistantMessage, BudgetLine, ChatSummary, DriveStatus, Citation,
-  FileContent, FileEntry, FileKind, FileReport, FolderNode, Message, RunEvent, SearchHit,
+  FileContent, FileEntry, FileKind, FileReport, FolderNode, LatestRun, Message, RunEvent, SearchHit,
   SearchMode, TraceStep, TrashItem,
 } from "./types";
 
@@ -341,6 +342,9 @@ const histories = new Map<string, Message[]>([
 const pendingApprovals = new Map<string, (choice: "approved" | "denied") => void>();
 
 type Emit = (e: RunEvent) => void;
+
+interface DemoRun extends LatestRun { chatId: string; listeners: Set<Emit>; emit?: Emit }
+const demoRuns: DemoRun[] = [];
 
 class Run {
   private steps = 0;
@@ -679,8 +683,7 @@ export const mockApi: Api = {
       return delay(c);
     },
     history: (chatId) => delay(structuredClone(histories.get(chatId) ?? [])),
-    async send(chatId, text, onEvent) {
-      const runId = uid("run");
+    async send(chatId, text) {
       const history = histories.get(chatId) ?? [];
       histories.set(chatId, history);
       history.push({ id: uid("u"), role: "user", text, at: now().toISOString() });
@@ -690,25 +693,35 @@ export const mockApi: Api = {
         if (chat.title === "New chat") chat.title = text.length > 42 ? text.slice(0, 40).trimEnd() + "…" : text;
       }
       // Keep a copy of the reply as the events build it, so history() returns it later.
-      const reply: AssistantMessage = { id: uid("a"), role: "assistant", status: "thinking", text: "", at: now().toISOString() };
-      history.push(reply);
-      let stopped = false;
+      const slot = history.push({ id: uid("a"), role: "assistant", status: "thinking", text: "", at: now().toISOString() }) - 1;
+      const run: DemoRun = { runId: uid("run"), chatId, text, startedAt: now().toISOString(), done: false, events: [], listeners: new Set() };
+      demoRuns.push(run);
       const emit: Emit = (e) => {
-        if (stopped) return;
-        if (e.type === "delegation.start") reply.delegation = { agent: e.agent, steps: 0, status: "running" };
-        if (e.type === "delegation.complete" && reply.delegation) Object.assign(reply.delegation, { steps: e.steps, durationMs: e.durationMs, status: e.ok ? "done" : "failed" });
-        if (e.type === "approval.request") reply.approval = { ...e.approval, state: "pending" };
-        if (e.type === "approval.resolved" && reply.approval) reply.approval.state = e.choice;
-        if (e.type === "run.completed") Object.assign(reply, { status: "done", text: e.text, citations: e.citations, report: e.report });
-        onEvent(e);
+        if (run.done) return; // stopped
+        run.events.push(e);
+        run.done = e.type === "run.completed" || e.type === "run.failed";
+        history[slot] = applyToReply(history[slot] as AssistantMessage, e);
+        run.listeners.forEach((l) => l(e));
       };
+      run.emit = emit;
       setTimeout(() => {
-        argus(text, emit, runId).catch((err: unknown) => {
-          reply.status = "error";
-          emit({ type: "run.failed", error: err instanceof Error ? err.message : String(err) });
-        });
+        argus(text, emit, run.runId).catch((err: unknown) => emit({ type: "run.failed", error: err instanceof Error ? err.message : String(err) }));
       }, 250);
-      return { runId, stop: () => { stopped = true; } };
+      return delay({ runId: run.runId }, 30);
+    },
+    follow(runId, after, onEvent) {
+      const run = demoRuns.find((r) => r.runId === runId);
+      run?.events.slice(after).forEach(onEvent);
+      run?.listeners.add(onEvent);
+      return () => { run?.listeners.delete(onEvent); };
+    },
+    async latestRun(chatId) {
+      const run = demoRuns.findLast((r) => r.chatId === chatId);
+      return delay(run ? { runId: run.runId, text: run.text, startedAt: run.startedAt, done: run.done, events: [...run.events] } : null);
+    },
+    async stop(runId) {
+      await delay(undefined, 80);
+      demoRuns.find((r) => r.runId === runId)?.emit?.({ type: "run.failed", error: "Stopped." });
     },
     async respond(runId, approvalId, choice) {
       const key = `${runId}:${approvalId}`;

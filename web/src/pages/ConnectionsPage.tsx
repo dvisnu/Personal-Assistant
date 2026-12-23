@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Check, ExternalLink, Folder, HardDrive, ShieldAlert, Upload } from "lucide-react";
 import type { DriveStatus } from "../api/types";
 import { useApi, useToast } from "../lib/context";
-import { cn } from "../lib/format";
-import { Button, Card, CardTitle, Dialog, PageHeader, Skeleton, Spinner } from "../components/ui";
+import { cn, errorText } from "../lib/format";
+import { setQuery, useKept, usePoll, useQuery } from "../lib/query";
+import { Button, Card, CardTitle, Dialog, LoadError, PageHeader, Skeleton, Spinner } from "../components/ui";
 
 const PILL: Record<DriveStatus["state"], [string, string]> = {
   setup: ["Not connected", "bg-ground text-muted"],
@@ -25,28 +26,22 @@ export function ConnectionsPage() {
 function DriveCard() {
   const { api } = useApi();
   const toast = useToast();
-  const [drive, setDrive] = useState<DriveStatus | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+  const { data: drive, error, reload: refresh } = useQuery("drive", () => api.drive.status());
+  const [busy, setBusy] = useKept<string | null>("drive.busy", null); // still busy when you come back to this page
   const [confirming, setConfirming] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
 
-  const fail = useCallback((title: string, e: unknown) => toast({ title, body: e instanceof Error ? e.message : String(e), tone: "error" }), [toast]);
-  const refresh = useCallback(() => api.drive.status().then(setDrive).catch((e) => fail("Couldn't check Google Drive", e)), [api, fail]);
-  useEffect(() => { void refresh(); }, [refresh]);
+  const fail = useCallback((title: string, e: unknown) => toast({ title, body: errorText(e), tone: "error" }), [toast]);
 
   // While the user is on Google's page (or the folders are being made), ask how it's going.
   const working = drive?.state === "waiting" || drive?.state === "folders";
-  useEffect(() => {
-    if (!working) return;
-    const timer = setInterval(() => void refresh(), 1500);
-    return () => clearInterval(timer);
-  }, [working, refresh]);
+  usePoll(refresh, 1500, working);
 
   async function act(name: string, title: string, fn: () => Promise<DriveStatus | void>) {
     setBusy(name);
     try {
       const next = await fn();
-      if (next) setDrive(next); else await refresh();
+      if (next) setQuery("drive", next); else await refresh();
     } catch (e) {
       fail(title, e);
       await refresh();
@@ -74,6 +69,7 @@ function DriveCard() {
     });
   }
 
+  if (!drive && error) return <Card className="max-w-3xl"><LoadError title="Couldn't check Google Drive" error={error} onRetry={() => void refresh()} /></Card>;
   if (!drive) return <Card className="max-w-3xl p-5"><Skeleton className="h-24" /></Card>;
   const [pill, pillStyle] = PILL[drive.state];
   const connected = drive.state === "connected";

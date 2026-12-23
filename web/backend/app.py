@@ -280,13 +280,24 @@ async def send(chat_id: str, body: MessageBody):
     return {"runId": await hermes.start_run(chat_id, text)}
 
 
+@app.get("/api/chats/{chat_id}/run")
+async def latest_run(chat_id: str):
+    return hermes.latest_run(chat_id)
+
+
 @app.get("/api/runs/{run_id}/events")
-async def events(run_id: str):
+async def events(run_id: str, after: int = 0):
+    """`after` = how many events the page already has, so a dropped connection resumes where it was."""
     async def stream():
-        async for event in hermes.events(run_id):
+        async for event in hermes.events(run_id, after):
             yield f"data: {json.dumps(event)}\n\n"
     return StreamingResponse(stream(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.post("/api/runs/{run_id}/stop", status_code=204)
+async def stop(run_id: str):
+    await hermes.stop(run_id)
 
 
 @app.post("/api/runs/{run_id}/approval", status_code=204)
