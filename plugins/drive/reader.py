@@ -9,9 +9,9 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 if __package__:
-    from .gws import Gws, quote
+    from .gws import DriveError, Gws, quote
 else:  # tests
-    from gws import Gws, quote
+    from gws import DriveError, Gws, quote
 
 GOOGLE = "application/vnd.google-apps."
 OFFICE = "application/vnd.openxmlformats-officedocument."
@@ -31,7 +31,7 @@ MAX_WORDS, MAX_RESULTS, MAX_CHARS, SNIPPET = 6, 25, 12_000, 300
 
 
 def build_query(words: str = "", kind: str = "", days: Optional[int] = None, folder_id: str = "",
-                now: Optional[datetime] = None) -> str:
+                now: Optional[datetime] = None, inside: str = "") -> str:
     parts = []
     for word in words.split()[:MAX_WORDS]:
         parts.append(f"(title contains {quote(word)} or fullText contains {quote(word)})")
@@ -48,6 +48,8 @@ def build_query(words: str = "", kind: str = "", days: Optional[int] = None, fol
         parts.append(f"modifiedTime > {quote(since.strftime('%Y-%m-%dT00:00:00Z'))}")
     if folder_id:
         parts.append(f"parentId = {quote(folder_id)}")
+    if inside:  # in this folder or any folder below it
+        parts.append(f"{quote(inside)} in ancestors")
     if kind != "folder" and not folder_id:
         parts.append(f"mimeType != {quote(KINDS['folder'][0])}")
     return " and ".join(parts + ["trashed = false"])
@@ -60,6 +62,8 @@ def describe(tool: str, args: dict) -> str:
     if tool == "drive_read":
         return "open one file" + (f" (\"{short(args['name'])}\")" if args.get("name") else "")
     what = f"search for \"{short(args.get('words'))}\"" if args.get("words") else "list files"
+    if args.get("folder"):
+        what += f" in the Argus folders ({short(args['folder'])})"
     if args.get("kind"):
         what += f", {short(args['kind'])} files only"
     return what + (f", changed in the last {short(args['days'])} days" if args.get("days") else "")
@@ -74,12 +78,14 @@ def _item(f: dict) -> dict:
 
 
 def search(gws: Gws, words: str = "", kind: str = "", days: Optional[int] = None, folder_id: str = "",
-           limit: int = 10, page: str = "") -> dict:
-    query = build_query(words, kind, days, folder_id)
+           limit: int = 10, page: str = "", inside: str = "", seen=None) -> dict:
+    query = build_query(words, kind, days, folder_id, inside=inside)
     answer = gws.call("drive", "search_files", query=query, pageSize=max(1, min(int(limit), MAX_RESULTS)),
                       orderBy=None if words.strip() else "modifiedTime desc", pageToken=page or None,
                       excludeContentSnippets=not words.strip())  # a plain list needs no text from the files
     files = [_item(f) for f in answer.get("files") or []]
+    for f in (answer.get("files") or []) if seen is not None else []:
+        seen.add(f)
     result = {"files": files, "count": len(files)}
     if len(words.split()) > MAX_WORDS:
         result["ignored_words"] = words.split()[MAX_WORDS:]
@@ -88,10 +94,15 @@ def search(gws: Gws, words: str = "", kind: str = "", days: Optional[int] = None
     return result
 
 
-def read(gws: Gws, file_id: str, start: int = 0) -> dict:
+def read(gws: Gws, file_id: str, start: int = 0, seen=None) -> dict:
     if not file_id.strip():
         raise ValueError("file_id is required: take it from drive_search")
     answer = gws.call("drive", "read_file_content", fileId=file_id.strip())
+    if seen is not None and file_id.strip() not in seen.items:  # opened by its link, not found by a search
+        try:
+            seen.add(gws.call("drive", "get_file_metadata", fileId=file_id.strip()))
+        except DriveError:
+            pass  # reading still works, changing will ask for a search
     text = answer.get("fileContent") or ""
     start = max(0, int(start))
     result = {"name": answer.get("title"), "link": answer.get("viewUrl"), "total_chars": len(text),

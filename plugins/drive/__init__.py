@@ -1,14 +1,17 @@
-"""drive: Google Drive for the assistant (the `drive` toolset): drive_search, drive_read, drive_create.
+"""drive: Google Drive for the assistant (the `drive` toolset).
 
   gws.py         the only door: runs Google's gwscli, from a short list of allowed commands
   permission.py  the user says yes: once per request to read, every time to change something
   reader.py      the search and read logic
   writer.py      creates new files in the Argus/ folders (can't change existing ones)
+  changes.py     trash, rename, move, copy and edit existing files
+  backup.py      copies files from storage/ to Argus/Backups
   guard.py       keeps terminal/code/file tools away from gwscli
   layout.py      the fixed Argus/ folders (used by the web UI's Connect button)
 
 Config: plugins.entries.drive.settings.delegate_to: <profile>  (Argus sets it: the tools then
 refuse and say who to delegate to, and nobody is asked for permission).
+plugins.entries.drive.settings.storage: <folder>  (the drive profile sets it: what drive_backup may copy).
 """
 from __future__ import annotations
 
@@ -16,7 +19,7 @@ import json
 import logging
 from pathlib import Path
 
-from . import guard, reader, writer
+from . import backup, changes, guard, layout, reader, writer
 from .gws import DriveError, Gws
 from .permission import NoPermission, Permission
 
@@ -32,6 +35,7 @@ SEARCH = {
         "kind": {"type": "string", "enum": list(reader.KINDS)},
         "days": {"type": "integer", "description": "Only files changed in the last N days."},
         "folder_id": {"type": "string", "description": "Only files directly in this folder (a file_id of type folder)."},
+        "folder": {"type": "string", "enum": [*writer.PLACES, "all"], "description": "Only files in this Argus folder. all = every Argus folder."},
         "limit": {"type": "integer", "description": "How many (default 10, max 25)."},
         "page": {"type": "string", "description": "next_page from the previous result. Keep all other arguments the same."},
     }, "required": []},
@@ -56,6 +60,41 @@ CREATE = {
     }, "required": ["title", "content"]},
 }
 
+FILE_ID = {"type": "string", "description": "From drive_search in this task."}
+FOLDER = {"type": "string", "enum": writer.PLACES, "description": "An Argus folder."}
+
+
+def _schema(name: str, description: str, properties: dict, required: list) -> dict:
+    return {"name": name, "description": description + " The user is asked to approve each call.",
+            "parameters": {"type": "object", "properties": properties, "required": required}}
+
+
+CHANGES = {
+    "drive_trash": ("🗑️", changes.plan_trash, changes.trash, _schema(
+        "drive_trash", "Delete one file: moves it to Google Drive's trash (kept 30 days). Never folders.", {"file_id": FILE_ID}, ["file_id"])),
+    "drive_move": ("📁", changes.plan_move, changes.move, _schema(
+        "drive_move", "Rename one file, move it to another folder, or both.", {
+            "file_id": FILE_ID, "new_name": {"type": "string", "description": "Leave out to keep the name."}, "folder": FOLDER,
+            "folder_id": {"type": "string", "description": "Any other folder: a file_id of type folder from drive_search(kind='folder')."}}, ["file_id"])),
+    "drive_copy": ("📑", changes.plan_copy, changes.copy, _schema(
+        "drive_copy", "Copy one Drive file. Default: into the Argus documents folder, named 'Copy of ...'.", {
+            "file_id": FILE_ID, "new_name": {"type": "string"}, "folder": FOLDER,
+            "folder_id": {"type": "string", "description": "Any other folder, from drive_search(kind='folder')."}}, ["file_id"])),
+    "drive_edit_doc": ("✏️", changes.plan_edit_doc, changes.edit_doc, _schema(
+        "drive_edit_doc", "Edit a Google Doc: replace a piece of text (find + replace), or add text at the end (append).", {
+            "file_id": FILE_ID, "find": {"type": "string", "description": "Exact text from the document, long enough to be there only once. No line breaks."},
+            "replace": {"type": "string", "description": "The new text. Empty string removes the text."},
+            "all": {"type": "boolean", "description": "true: replace every occurrence."},
+            "append": {"type": "string", "description": "Plain text (no Markdown) to add at the end."}}, ["file_id"])),
+    "drive_edit_sheet": ("🔢", changes.plan_edit_sheet, changes.edit_sheet, _schema(
+        "drive_edit_sheet", "Edit a Google Sheet: add rows at the end, or overwrite cells (give cells).", {
+            "file_id": FILE_ID, "rows": {"type": "array", "items": {"type": "array", "items": {}}, "description": "Rows of cells, e.g. [[\"Milk\", 2]]."},
+            "cells": {"type": "string", "description": "Where to overwrite, e.g. B2 or A2:C5. Leave out to add rows at the end."},
+            "sheet": {"type": "string", "description": "The tab's name. Default: the first."}}, ["file_id", "rows"])),
+}
+BACKUP = _schema("drive_backup", "Copy a file or folder from the user's storage/ on this PC to Argus/Backups. A folder becomes one zip.", {
+    "path": {"type": "string", "description": "Relative to storage, e.g. 'travel' or 'travel/japan.md'. Leave out for everything."}}, [])
+
 
 def _ids_file() -> Path:
     """Saved by the Connect button in Hermes's main home; this code runs in a profile's home."""
@@ -66,22 +105,45 @@ def _ids_file() -> Path:
     return home / "plugin-data" / "drive" / "folders.json"
 
 
-def _check(tool: str, args: dict):
-    """Would the tool refuse this call anyway? Raises ValueError. Runs before anyone is asked."""
+def _argus_folder(args: dict) -> dict:
+    """drive_search's folder key -> arguments for reader.search."""
+    key = str(args.get("folder") or "")
+    if not key:
+        return {}
+    folder_id = layout.load_ids(_ids_file()).get(layout.ROOT if key == "all" else key)
+    if not folder_id or args.get("folder_id"):
+        raise ValueError("give folder or folder_id, not both" if folder_id else f"unknown Argus folder '{key}'")
+    return {"inside": folder_id} if key == "all" else {"folder_id": folder_id}
+
+
+def _check(tool: str, args: dict, seen: changes.Seen, storage=None):
+    """Would the tool refuse this call anyway? Raises ValueError. Runs before anyone is asked, so it
+    never contacts Google. For a change: returns the plan, which the prompt is written from."""
     if tool == "drive_create":
         return writer.plan(args)
+    if tool == "drive_backup":
+        return backup.plan(args, storage)
+    if tool in CHANGES:
+        return CHANGES[tool][1](args, seen, layout.load_ids(_ids_file()))
     if tool == "drive_read" and not str(args.get("file_id") or "").strip():
         raise ValueError("file_id is required: take it from drive_search")
     if tool == "drive_search":
         reader.build_query(str(args.get("words") or ""), str(args.get("kind") or ""), args.get("days"))
+        _argus_folder(args)
     return None
 
 
-TOOLS = {"drive_search", "drive_read", "drive_create"}
+WRITES = {"drive_create", "drive_backup", *CHANGES}
+TOOLS = {"drive_search", "drive_read"} | WRITES
+
+
+def _describe(tool: str, plan: dict) -> str:
+    module = {"drive_create": writer, "drive_backup": backup}.get(tool)
+    return module.describe(plan) if module else changes.describe(tool, plan)
 
 
 def register(ctx) -> None:
-    permission = Permission()
+    permission, seen = Permission(), changes.Seen()
 
     def run(tool: str, args: dict, session_id: str, fn) -> str:
         delegate_to = ctx.get_config("delegate_to")
@@ -89,9 +151,9 @@ def register(ctx) -> None:
             return json.dumps({"error": f"Don't use Google Drive yourself: call delegate_task with "
                                         f"profile='{delegate_to}' and a self-contained goal (what the user asked for)."})
         try:
-            _check(tool, args)
-            permission.check_in(tool, args, session_id, change=tool == "drive_create")
-            return json.dumps({**fn(Gws()), "note": NOTE}, ensure_ascii=False)
+            _check(tool, args, seen, ctx.get_config("storage"))
+            plan = permission.check_in(tool, args, session_id, change=tool in WRITES)
+            return json.dumps({**fn(Gws(), plan), "note": NOTE}, ensure_ascii=False)
         except (NoPermission, DriveError, ValueError, TypeError) as exc:
             return json.dumps({"error": str(exc)}, ensure_ascii=False)
         except Exception as exc:
@@ -99,27 +161,35 @@ def register(ctx) -> None:
             return json.dumps({"error": f"{type(exc).__name__}: {exc}"}, ensure_ascii=False)
 
     def drive_search(args, session_id="", **kw):
-        return run("drive_search", args, session_id, lambda gws: reader.search(
+        return run("drive_search", args, session_id, lambda gws, _: reader.search(
             gws, str(args.get("words") or ""), str(args.get("kind") or ""), args.get("days"),
-            str(args.get("folder_id") or ""), args.get("limit") or 10, str(args.get("page") or "")))
+            limit=args.get("limit") or 10, page=str(args.get("page") or ""), seen=seen,
+            **(_argus_folder(args) or {"folder_id": str(args.get("folder_id") or "")})))
 
     def drive_read(args, session_id="", **kw):
-        return run("drive_read", args, session_id, lambda gws: reader.read(
-            gws, str(args.get("file_id") or ""), args.get("start") or 0))
+        return run("drive_read", args, session_id, lambda gws, _: reader.read(
+            gws, str(args.get("file_id") or ""), args.get("start") or 0, seen))
 
     def drive_create(args, session_id="", **kw):
-        return run("drive_create", args, session_id, lambda gws: writer.create(gws, writer.plan(args), _ids_file()))
+        return run("drive_create", args, session_id, lambda gws, plan: writer.create(gws, plan, _ids_file(), seen))
+
+    def drive_backup(args, session_id="", **kw):
+        return run("drive_backup", args, session_id, lambda gws, plan: backup.run(gws, plan, _ids_file()))
+
+    def change(tool: str):
+        act = CHANGES[tool][2]
+        return lambda args, session_id="", **kw: run(tool, args, session_id, lambda gws, plan: act(gws, seen, plan))
 
     def pre_tool_call(tool_name: str, args=None, session_id="", turn_id="", **kw):
         if tool_name in TOOLS:
             if ctx.get_config("delegate_to"):
                 return None  # the tool refuses anyway: nothing to ask
             try:
-                plan = _check(tool_name, args or {})
+                plan = _check(tool_name, args or {}, seen, ctx.get_config("storage"))
             except (ValueError, TypeError):
                 return None  # the tool refuses with the reason, before it contacts Google
-            if tool_name == "drive_create":
-                return permission.before_change(tool_name, args, session_id, turn_id, writer.describe(plan))
+            if tool_name in WRITES:
+                return permission.before_change(tool_name, args, session_id, turn_id, _describe(tool_name, plan), plan)
             return permission.before_call(tool_name, args, session_id, turn_id, reader.describe(tool_name, args or {}))
         message = guard.check(tool_name, args)
         return {"action": "block", "message": message} if message else None
@@ -130,4 +200,9 @@ def register(ctx) -> None:
                       description=READ["description"], emoji="📄")
     ctx.register_tool(name="drive_create", toolset="drive", schema=CREATE, handler=drive_create,
                       description=CREATE["description"], emoji="📝")
+    ctx.register_tool(name="drive_backup", toolset="drive", schema=BACKUP, handler=drive_backup,
+                      description=BACKUP["description"], emoji="💾")
+    for name, (emoji, _, _, schema) in CHANGES.items():
+        ctx.register_tool(name=name, toolset="drive", schema=schema, handler=change(name),
+                          description=schema["description"], emoji=emoji)
     ctx.register_hook("pre_tool_call", pre_tool_call)

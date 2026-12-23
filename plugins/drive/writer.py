@@ -6,6 +6,9 @@ Text is written as Markdown (or CSV) and Google turns it into a Doc (or Sheet).
 """
 from __future__ import annotations
 
+import csv
+import io
+import re
 from pathlib import Path
 
 if __package__:
@@ -24,9 +27,31 @@ PLACES = [key for key in layout.FOLDERS if key != layout.ROOT]
 MAX_TITLE, MAX_CONTENT, PREVIEW = 120, 25_000, 300
 
 
+# Formulas that contact a website. In a sheet they could send the user's data out with no click.
+_OUTSIDE = re.compile(r"^\s*[=+\-@].*\b(IMPORT\w+|IMAGE|HYPERLINK|WEBSERVICE)\s*\(", re.I | re.S)
+
+
+def check_cells(rows) -> None:
+    if any(isinstance(c, str) and _OUTSIDE.match(c) for r in rows for c in r):
+        raise ValueError("formulas that load from or link to websites (IMPORT..., IMAGE, HYPERLINK) aren't allowed")
+
+
+def clean_title(value) -> str:
+    return " ".join("".join(c if c.isprintable() else " " for c in str(value or "")).split())
+
+
+def refuse_same_name(gws: Gws, parent: str, title: str, where: str) -> None:
+    """Drive allows two files with one name in a folder; we don't."""
+    same = gws.call("drive", "search_files", excludeContentSnippets=True, query=(
+        f"title = {quote(title)} and parentId = {quote(parent)} and trashed = false")).get("files") or []
+    if same:
+        raise ValueError(f"'{title}' already exists in {where} ({same[0].get('viewUrl')}). Nothing was changed. "
+                         "Report this; only use another name if the user asked for one")
+
+
 def plan(args: dict) -> dict:
     """Check the request before anyone is asked. Raises ValueError with a reason the model can fix."""
-    title = " ".join("".join(c if c.isprintable() else " " for c in str(args.get("title") or "")).split())
+    title = clean_title(args.get("title"))
     content = str(args.get("content") or "").replace("\x00", "")
     kind, place = str(args.get("kind") or "document"), str(args.get("folder") or "documents")
     if not title:
@@ -40,6 +65,8 @@ def plan(args: dict) -> dict:
                          "save it as several files, e.g. 'Title (part 1)'")
     if kind not in KINDS:
         raise ValueError(f"unknown kind '{kind}'; use one of: {', '.join(KINDS)}")
+    if kind == "spreadsheet":
+        check_cells(csv.reader(io.StringIO(content)))
     if place not in PLACES:
         raise ValueError(f"unknown folder '{place}'; use one of: {', '.join(PLACES)}")
     return {"title": title, "content": content, "kind": kind, "place": place,
@@ -55,21 +82,19 @@ def describe(p: dict) -> str:
             f"({len(p['content']):,} characters). It starts: {start}")
 
 
-def create(gws: Gws, p: dict, ids_file: Path) -> dict:
+def create(gws: Gws, p: dict, ids_file: Path, seen=None) -> dict:
     folder = layout.find(gws, p["place"], layout.load_ids(ids_file).get(p["place"]))
     if folder is None:
         raise DriveError(f"the {p['path'].rsplit('/', 1)[0]} folder is missing in Drive. The user can bring it back "
                          "on the Connections page of the web UI")
-    same = gws.call("drive", "search_files", excludeContentSnippets=True, query=(
-        f"title = {quote(p['title'])} and parentId = {quote(folder['id'])} and trashed = false")).get("files") or []
-    if same:
-        raise ValueError(f"'{p['path']}' already exists ({same[0].get('viewUrl')}). Nothing was changed. "
-                         "Report this; only use another title if the user asked for a new version")
+    refuse_same_name(gws, folder["id"], p["title"], p["path"].rsplit("/", 1)[0])
     sent, made, name = KINDS[p["kind"]]
     item = gws.call("drive", "create_file", title=p["title"], parentId=folder["id"], contentMimeType=sent,
                     textContent=p["content"])
     if not item.get("id"):
         raise DriveError("Google didn't confirm the new file: look in the folder before trying again")
+    if seen is not None:
+        seen.add(item)
     result = {"created": p["path"], "type": name, "link": item.get("viewUrl"), "file_id": item["id"]}
     if item.get("mimeType") != made:
         result["warning"] = f"Google saved it as {item.get('mimeType')}, not as a {name}"

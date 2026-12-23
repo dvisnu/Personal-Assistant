@@ -103,12 +103,13 @@ def citations(text: str) -> list[dict]:
 def _approval_shape(ev: dict, agent: str) -> dict:
     desc = str(ev.get("description") or ev.get("command") or "")
     # By how the text STARTS (plugins/drive writes it): a file name can contain anything.
-    drive = re.match(r"(look in|create a new Google \w+ in) your Google Drive", desc, re.I)
+    drive = re.match(r"(look|create|move to the trash|rename and move|rename|move|copy|edit|back up)\b[^':]*your Google Drive(?:: '([^']+)')?", desc, re.I)
     if drive:
-        made = re.search(r"your Google Drive: '([^']+)'", desc) if drive.group(1).lower() != "look in" else None
+        verb = drive.group(1).lower()
+        action = {"look": "look in", "move to the trash": "delete"}.get(verb, verb)
         return {
             "id": str(ev.get("request_id") or ev.get("prompt_id") or ev.get("approval_id") or uuid.uuid4().hex[:12]),
-            "agent": agent, "action": "create" if made else "look in", "path": made.group(1) if made else "Google Drive", "detail": desc[:1].upper() + desc[1:],
+            "agent": agent, "action": action, "path": drive.group(2) or "Google Drive", "detail": desc[:1].upper() + desc[1:],
         }
     action = "overwrite" if re.search(r"replace|overwrite", desc, re.I) else "delete"
     path_m = re.search(r"'([^']+)'", desc)

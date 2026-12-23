@@ -5,6 +5,8 @@ its MCP servers or gwscli. gwscli also keeps the login (this code never sees a t
 
 Safety, in code:
   - ALLOWED lists every command we may run. Sharing a file is not on it, so no agent can.
+  - gwscli asks a person before some actions (trash). Only `confirmed=True` answers yes, and only
+    changes.trash passes it, after the user approved that exact file.
   - Arguments go as a list with shell=False: a file name can never become a shell command.
     That only holds for a real .exe. Windows runs .cmd/.bat files (what `npm install` creates)
     through cmd.exe, which would interpret characters like & in a file name, so we refuse those.
@@ -24,6 +26,9 @@ ALLOWED = {
     ("auth", "status"),
     ("drive", "search_files"), ("drive", "get_file_metadata"), ("drive", "create_file"),
     ("drive", "read_file_content"),
+    ("drive", "trash_file"), ("drive", "update_file"), ("drive", "copy_file"),
+    ("docs", "read_doc"), ("docs", "update_doc"),
+    ("sheets", "get_values"), ("sheets", "update_values"), ("sheets", "append_values"),
 }
 TIMEOUT = 60
 MAX_COMMAND = 32_000  # Windows refuses command lines over 32,767 characters
@@ -73,7 +78,7 @@ class Gws:
         self.exe = exe or find_exe()
         self._run = run
 
-    def _raw(self, service: str, action: str, flags: dict) -> str:
+    def _raw(self, service: str, action: str, flags: dict, confirmed: bool = False, timeout: int = TIMEOUT) -> str:
         if (service, action) not in ALLOWED:
             raise DriveError(f"'{service} {action}' is not an allowed Drive command")
         if not self.exe:
@@ -90,10 +95,11 @@ class Gws:
             raise DriveError("the text is too long to send in one go: split it into smaller files")
         try:
             result = self._run(command, capture_output=True, text=True, encoding="utf-8",
-                               errors="replace", stdin=subprocess.DEVNULL, timeout=TIMEOUT,
-                               shell=False, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env={**os.environ, "GWSCLI_TELEMETRY_ENABLED": "0"})
+                               errors="replace", timeout=timeout, shell=False,
+                               **({"input": "ALLOW_ONCE\n"} if confirmed else {"stdin": subprocess.DEVNULL}),
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env={**os.environ, "GWSCLI_TELEMETRY_ENABLED": "0"})
         except subprocess.TimeoutExpired:
-            raise DriveError(f"Google Drive did not answer within {TIMEOUT} seconds. The action may "
+            raise DriveError(f"Google Drive did not answer within {timeout} seconds. The action may "
                              "still have gone through: check before trying again") from None
         except OSError as exc:
             raise NotConnected(f"could not start gwscli: {exc}") from None
@@ -101,13 +107,15 @@ class Gws:
         text = (stdout + stderr).lower()
         if "no logged in user" in text or "no valid cached token" in text:
             raise NotConnected("Google Drive isn't connected: connect it on the Connections page of the web UI")
+        if "confirmation required" in text:
+            raise DriveError("Google wants its own confirmation for this action. Nothing was changed.")
         if result.returncode != 0 or '"iserror": true' in text[-400:]:
             raise DriveError(_error_text(stdout, stderr))
         return stdout
 
-    def call(self, service: str, action: str, **flags) -> dict:
+    def call(self, service: str, action: str, *, confirmed: bool = False, timeout: int = TIMEOUT, **flags) -> dict:
         """Run one command and return its JSON answer."""
-        out = self._raw(service, action, flags)
+        out = self._raw(service, action, flags, confirmed, timeout)
         if not out.strip():
             return {}
         try:

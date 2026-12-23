@@ -15,7 +15,7 @@ fallback_providers:
     base_url: https://openrouter.ai/api/v1
     api_mode: chat_completions
 
-# Least privilege: only drive_search, drive_read and drive_create. No web tools on purpose: a document with
+# Least privilege: only the drive_* tools. No web tools on purpose: a document with
 # hidden instructions has no way to send what this agent read anywhere.
 platform_toolsets:
   cli: [drive]
@@ -27,6 +27,11 @@ tools:
 plugins:
   enabled: [specialist-guard, drive]
   disabled: [hermes-mobile-app-connector]
+  # What drive_backup may copy to Drive. No value = backups refuse.
+  entries:
+    drive:
+      settings:
+        storage: "{{repo}}/storage"
 
 # manual = the permission prompt always reaches a person. Never "off" or "smart" here.
 approvals:

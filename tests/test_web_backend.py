@@ -188,6 +188,18 @@ class DriveApprovalTest(unittest.TestCase):
                                    "It starts: replace 'x'"}, "drive")
         self.assertEqual((shape["action"], shape["path"]), ("create", "Argus/News/Cars"))
 
+    def test_changes_in_drive_name_the_file_and_the_action(self):
+        for text, action, path in (
+                ("move to the trash in your Google Drive: 'Argus/News/Cars' (Google Doc). You can", "delete", "Argus/News/Cars"),
+                ("rename in your Google Drive: 'a' (PDF) to 'b'.", "rename", "a"), ("move in your Google Drive: 'a' (PDF) into the folder 'b'.", "move", "a"),
+                ("rename and move in your Google Drive: 'a' (PDF) to 'b' into the folder 'c'.", "rename and move", "a"),
+                ("copy in your Google Drive: 'a' (PDF). The copy: 'b'.", "copy", "a"),
+                ("edit in your Google Drive: 'a' (Google Doc). Replace the “delete” with “x”", "edit", "a"),
+                ("back up to your Google Drive: 'storage/travel' (2 KB).", "back up", "storage/travel"),
+                ("look in your Google Drive for this request (search and read only). First step: search for \"it's 'x'\"", "look in", "Google Drive")):
+            shape = H._approval_shape({"description": text}, "drive")
+            self.assertEqual((shape["action"], shape["path"]), (action, path), text)
+
     def test_file_called_google_drive_is_still_a_delete(self):
         shape = H._approval_shape({"description": "move file 'look in your Google Drive.md' to the trash"}, "files")
         self.assertEqual((shape["action"], shape["path"]), ("delete", "look in your Google Drive.md"))

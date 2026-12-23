@@ -42,7 +42,7 @@ def _call_key(session: str, tool: str, args: Optional[dict]) -> tuple:
 class Permission:
     def __init__(self, clock: Callable[[], float] = time.monotonic):
         self.clock, self.lock = clock, threading.Lock()
-        self.tickets: dict[tuple, tuple[str, float]] = {}  # call -> (turn, expires)
+        self.tickets: dict[tuple, tuple] = {}                 # call -> (turn, expires, plan)
         self.grants: dict[tuple[str, str], float] = {}     # (session, turn) -> expires
         self.asked: dict[tuple[str, str], float] = {}      # (session, turn) -> expires
 
@@ -62,13 +62,15 @@ class Permission:
                 if request in self.asked:
                     return {"action": "block", "message": NO_YES}
                 self.asked[request] = self.clock() + TICKET_SECONDS
-            self.tickets[_call_key(session, tool, args)] = (turn or "", self.clock() + TICKET_SECONDS)
+            self.tickets[_call_key(session, tool, args)] = (turn or "", self.clock() + TICKET_SECONDS, None)
             if granted:
                 return None
         return self._question(tool, f"look in your Google Drive for this request (search and read only). First step: {first_step}")
 
-    def before_change(self, tool: str, args: Optional[dict], session: str, turn: str, message: str) -> dict:
-        """Always asks: neither a reading grant nor an earlier change covers this one."""
+    def before_change(self, tool: str, args: Optional[dict], session: str, turn: str, message: str,
+                      plan=None) -> dict:
+        """Always asks: neither a reading grant nor an earlier change covers this one. The ticket keeps
+        the plan the prompt was written from, so what runs is what the user saw."""
         request = (session, turn)
         with self.lock:
             self._clean()
@@ -76,14 +78,15 @@ class Permission:
                 if request in self.asked:
                     return {"action": "block", "message": NO_YES}
                 self.asked[request] = self.clock() + TICKET_SECONDS
-            self.tickets[_call_key(session, tool, args)] = (turn or "", self.clock() + TICKET_SECONDS)
+            self.tickets[_call_key(session, tool, args)] = (turn or "", self.clock() + TICKET_SECONDS, plan)
         return self._question(tool, message)
 
     @staticmethod
     def _question(tool: str, message: str) -> dict:
         return {"action": "approve", "rule_key": f"{tool}:{uuid.uuid4().hex}", "message": message}
 
-    def check_in(self, tool: str, args: Optional[dict], session: str, *, change: bool = False) -> None:
+    def check_in(self, tool: str, args: Optional[dict], session: str, *, change: bool = False):
+        """Raises NoPermission, or returns the approved plan (None for reading)."""
         with self.lock:
             self._clean()
             ticket = self.tickets.pop(_call_key(session, tool, args), None)
@@ -92,9 +95,10 @@ class Permission:
                                    "Don't try again; report this.")
             turn = ticket[0]
             if not (session and turn):
-                return
+                return ticket[2]
             if change:  # a yes to one change is a yes to that change only
                 self.asked.pop((session, turn), None)
             elif (session, turn) not in self.grants:
                 self.grants[(session, turn)] = self.clock() + GRANT_SECONDS
                 self.asked.pop((session, turn), None)  # when the grant runs out, asking again is fine
+            return ticket[2]

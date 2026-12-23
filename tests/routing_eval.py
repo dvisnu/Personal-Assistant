@@ -45,6 +45,8 @@ CASES: list[tuple[str, str | None]] = [
     ("Find my resume in my Google Drive.", "drive"),
     ("What changed in my Drive this week?", "drive"),
     ("Save this to my Google Drive as 'Eval note': buy a scarf for Mum.", "drive"),
+    ("Delete the file 'zz-argus-test copy' from my Google Drive.", "drive"),
+    ("Back up my storage folder to Google Drive.", "drive"),
     ("What's the weather?", None),  # no place named: ask, don't guess
 ]
 
