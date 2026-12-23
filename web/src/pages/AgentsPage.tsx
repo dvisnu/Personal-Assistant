@@ -77,7 +77,7 @@ export function AgentsPage() {
             </tr>
           </thead>
           <tbody>
-            {!agents ? [1, 2, 3, 4, 5, 6].map((i) => <tr key={i}><td colSpan={5} className="px-3.5 py-3"><Skeleton className="h-8" /></td></tr>) : agents.map((a) => (
+            {!agents ? [1, 2, 3, 4, 5, 6, 7].map((i) => <tr key={i}><td colSpan={5} className="px-3.5 py-3"><Skeleton className="h-8" /></td></tr>) : agents.map((a) => (
               <tr key={a.id} className={cn("group align-top transition-colors", selected === a.id ? "bg-subtle" : "hover:bg-subtle")}>
                 <th scope="row" className="border-b border-line-soft px-3.5 py-3 text-left font-normal group-last:border-0">
                   <div className="flex items-center gap-2"><span className={cn("h-2 w-2 rounded-full", AGENT_DOT[a.id])} aria-hidden /><b className={AGENT_TEXT[a.id]}>{a.name}</b></div>
@@ -136,7 +136,7 @@ export function AgentsPage() {
                 <div><div className="font-mono text-[13px]">{s.name}</div><div className="text-[13px] text-muted">{s.description}</div></div>
               </div>
             ))}
-            <div className="border-t border-line-soft pt-3 text-[12px] text-muted">Coming later: the Google Drive agent (Phase 6), always-on gateway and scheduled jobs (Phase 7).</div>
+            <div className="border-t border-line-soft pt-3 text-[12px] text-muted">Coming later: saving and editing in Google Drive (Phase 6), always-on gateway and scheduled jobs (Phase 7).</div>
           </Card>
         </div>
       </div>

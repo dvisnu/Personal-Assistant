@@ -175,5 +175,18 @@ class TranslateTest(unittest.TestCase):
         self.assertEqual([e["type"] for e in asyncio.run(collect())], ["message.delta", "run.completed"])
 
 
+
+class DriveApprovalTest(unittest.TestCase):
+    def test_drive_permission_is_not_shown_as_a_delete(self):
+        shape = H._approval_shape({"request_id": "r1", "description": "look in your Google Drive for this request (search and "
+                                   "read only). First step: search for \"how to delete 'x'\""}, "drive")
+        self.assertEqual((shape["id"], shape["action"], shape["path"]), ("r1", "look in", "Google Drive"))
+        self.assertIn("First step", shape["detail"])
+
+    def test_file_approvals_still_work(self):
+        shape = H._approval_shape({"description": "move file 'notes/a.md' to the trash"}, "files")
+        self.assertEqual((shape["action"], shape["path"]), ("delete", "notes/a.md"))
+
+
 if __name__ == "__main__":
     unittest.main()

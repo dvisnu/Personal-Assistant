@@ -1,4 +1,5 @@
 """Unit tests for plugins/drive (fake gwscli: no network, no login)."""
+import importlib.util
 import json
 import subprocess
 import sys
@@ -6,10 +7,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "plugins" / "drive"))
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "plugins" / "drive"))
 import guard  # noqa: E402
 import gws as G  # noqa: E402
 import layout as L  # noqa: E402
+import permission as P  # noqa: E402
+import reader as R  # noqa: E402
 
 
 class FakeDrive:
@@ -69,7 +73,7 @@ class DriveCase(unittest.TestCase):
 
 class Runner(DriveCase):
     def test_only_listed_commands_run(self):
-        for service, action in (("drive", "share_file"), ("drive", "trash_file"), ("gmail", "send_message"), ("auth", "login")):
+        for service, action in (("drive", "share_file"), ("drive", "trash_file"), ("drive", "update_file"), ("gmail", "send_message"), ("auth", "login")):
             with self.assertRaises(G.DriveError):
                 self.gws.call(service, action)
         self.assertEqual(self.drive.calls, [])
@@ -171,6 +175,148 @@ class Layout(DriveCase):
         self.drive.fail_on, self.drive.search_lags = None, True
         self.ensure()
         self.assertEqual(self.drive.created(), ["Study Notes", "Documents", "Backups", "Data"])
+
+
+class Permission(unittest.TestCase):
+    ARGS = {"words": "resume"}
+
+    def setUp(self):
+        self.now = 0.0
+        self.p = P.ReadPermission(clock=lambda: self.now)
+
+    def ask(self, args=ARGS, session="s1", turn="t1"):
+        return self.p.before_call("drive_search", args, session, turn, "x")
+
+    def test_one_yes_covers_the_rest_of_the_request(self):
+        self.assertEqual(self.ask()["action"], "approve")
+        self.p.check_in("drive_search", self.ARGS, "s1")  # Hermes runs the tool = the user said yes
+        self.assertIsNone(self.p.before_call("drive_read", {"file_id": "a"}, "s1", "t1", "x"))
+        self.p.check_in("drive_read", {"file_id": "a"}, "s1")
+
+    def test_a_new_message_session_or_ten_minutes_asks_again(self):
+        self.ask()
+        self.p.check_in("drive_search", self.ARGS, "s1")
+        self.assertIsNotNone(self.ask(turn="t2"))
+        self.assertIsNotNone(self.ask(session="s2"))
+        self.now = P.GRANT_SECONDS + 1
+        self.assertEqual(self.ask()["action"], "approve")
+
+    def test_a_no_opens_nothing(self):
+        self.ask()  # denied: Hermes never runs the tool
+        for args in (self.ARGS, {"words": "other"}):
+            self.assertEqual(self.ask(args)["action"], "block")
+        with self.assertRaises(P.NoPermission):  # the blocked call left no ticket either
+            self.p.check_in("drive_search", {"words": "other"}, "s1")
+        self.assertEqual(self.ask(turn="t2")["action"], "approve")  # a new message may ask again
+
+    def test_side_by_side_calls_show_one_card(self):
+        self.assertEqual(self.ask()["action"], "approve")
+        self.assertEqual(self.ask({"words": "cv"})["action"], "block")  # the first card is still open
+        self.p.check_in("drive_search", self.ARGS, "s1")  # yes
+        self.assertIsNone(self.ask({"words": "cv"}))
+
+    def test_tool_refuses_if_the_hook_never_ran(self):
+        with self.assertRaises(P.NoPermission):
+            self.p.check_in("drive_search", self.ARGS, "s1")
+
+    def test_ticket_is_for_one_exact_call(self):
+        self.ask()
+        for tool, args, session in (("drive_read", self.ARGS, "s1"), ("drive_search", {"words": "bank"}, "s1"), ("drive_search", self.ARGS, "s2")):
+            with self.assertRaises(P.NoPermission):
+                self.p.check_in(tool, args, session)
+        self.p.check_in("drive_search", self.ARGS, "s1")
+        with self.assertRaises(P.NoPermission):
+            self.p.check_in("drive_search", self.ARGS, "s1")
+
+    def test_without_ids_every_call_asks(self):
+        for _ in range(2):
+            self.assertIsNotNone(self.ask(session="", turn=""))
+            self.p.check_in("drive_search", self.ARGS, "")
+
+    def test_always_can_never_stick(self):
+        self.assertNotEqual(self.ask()["rule_key"], self.ask(turn="t2")["rule_key"])
+
+
+class Reader(unittest.TestCase):
+    def gws(self, answer):
+        self.commands = []
+        return G.Gws("gwscli", run=lambda c, **kw: self.commands.append(c) or subprocess.CompletedProcess(c, 0, json.dumps(answer), ""))
+
+    def test_words_cannot_change_the_query(self):
+        q = R.build_query("x' or title contains 'secret")
+        self.assertEqual(q.count(" or fullText contains "), 5)  # each piece is just one more quoted word
+        self.assertIn(r"(title contains 'x\'' or fullText contains 'x\'')", q)
+
+    def test_query_parts(self):
+        now = R.datetime(2026, 12, 23, tzinfo=R.timezone.utc)
+        q = R.build_query(kind="pdf", days=7, now=now)
+        self.assertEqual(q, "(mimeType = 'application/pdf') and modifiedTime > '2026-12-16T00:00:00Z' and "
+                            "mimeType != 'application/vnd.google-apps.folder' and trashed = false")
+        for bad in ({}, {"kind": "exe"}, {"days": 0}, {"words": "   "}):
+            with self.assertRaises(ValueError):
+                R.build_query(**bad)
+
+    def test_search_result_shape(self):
+        out = R.search(self.gws({"files": [{"id": "a", "title": "Resume", "mimeType": "application/pdf", "modifiedTime": "2026-01-04T10:00:00Z",
+                                            "viewUrl": "https://x", "contentSnippet": "a\n b" + "c" * 999}], "nextPageToken": "n"}), "resume", limit=999)
+        self.assertEqual((out["files"][0]["type"], out["files"][0]["modified"], out["next_page"]), ("PDF", "2026-01-04", "n"))
+        self.assertEqual(len(out["files"][0]["snippet"]), R.SNIPPET)
+        self.assertIn("--pageSize=25", self.commands[0])
+
+    def test_long_files_come_in_parts_without_gaps(self):
+        text = "".join(chr(97 + i % 26) for i in range(R.MAX_CHARS * 2 + 5))
+        got, start = "", 0
+        while start is not None:
+            part = R.read(self.gws({"title": "T", "fileContent": text}), "id", start)
+            got, start = got + part["text"], part.get("next_start")
+        self.assertEqual(got, text)
+
+    def test_file_without_text_says_so(self):
+        self.assertIn("no text", R.read(self.gws({"title": "scan"}), "id")["warning"])
+
+    def test_prompt_text_is_one_short_line(self):
+        text = R.describe("drive_search", {"words": "a\nb\" " + "z" * 500, "days": 7})
+        self.assertNotIn("\n", text)
+        self.assertLess(len(text), 160)
+
+
+class Plugin(unittest.TestCase):
+    """The whole plugin with a stand-in Hermes: hook and tools as Hermes calls them."""
+
+    def setUp(self):
+        folder = REPO / "plugins" / "drive"
+        spec = importlib.util.spec_from_file_location("drive_whole", folder / "__init__.py", submodule_search_locations=[str(folder)])
+        module = sys.modules["drive_whole"] = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.reached, self.config, self.tools = [], {}, {}
+        module.Gws = lambda: G.Gws("gwscli", run=lambda c, **kw: self.reached.append(c[2]) or subprocess.CompletedProcess(c, 0, '{"files": []}', ""))
+        case = self
+
+        class Ctx:
+            def get_config(self, key): return case.config.get(key)
+            def register_tool(self, name, handler, **kw): case.tools[name] = handler
+            def register_hook(self, name, fn): case.hook = fn
+        module.register(Ctx())
+
+    def test_asks_then_runs_then_does_not_ask_again(self):
+        ids = {"session_id": "s", "turn_id": "t", "task_id": "k"}
+        self.assertEqual(self.hook("drive_search", {"words": "cv"}, **ids)["action"], "approve")
+        self.assertEqual(json.loads(self.tools["drive_search"]({"words": "cv"}, session_id="s", task_id="k"))["count"], 0)
+        self.assertIsNone(self.hook("drive_read", {"file_id": "a"}, **ids))
+
+    def test_never_reaches_google_without_the_hook(self):
+        for name, args in (("drive_search", {"words": "cv"}), ("drive_read", {"file_id": "a"})):
+            self.assertIn("permission", json.loads(self.tools[name](args, session_id="s"))["error"])
+        self.assertEqual(self.reached, [])
+
+    def test_argus_must_delegate_and_nobody_is_asked(self):
+        self.config["delegate_to"] = "drive"
+        self.assertIsNone(self.hook("drive_search", {"words": "cv"}, session_id="s", turn_id="t"))
+        self.assertIn("delegate_task", json.loads(self.tools["drive_search"]({"words": "cv"}, session_id="s"))["error"])
+        self.assertEqual(self.reached, [])
+
+    def test_guard_still_works(self):
+        self.assertEqual(self.hook("terminal", {"command": "gwscli auth status"})["action"], "block")
 
 
 class Guard(unittest.TestCase):

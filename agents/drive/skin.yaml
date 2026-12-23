@@ -1,0 +1,8 @@
+# CLI look for the drive agent (shown when chatting with it directly: hermes -p drive).
+name: drive
+description: Google Drive specialist
+
+branding:
+  agent_name: "Drive"
+  welcome: "Drive agent ready. Name a file or say what you're looking for. I'll ask before I look."
+  response_label: " ◇ Drive "

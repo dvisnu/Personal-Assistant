@@ -12,6 +12,7 @@ const WORKING: Record<AgentId, string> = {
   files: "Files is working in storage/…",
   news: "News is reading the headlines…",
   weather: "Weather is checking the forecast…",
+  drive: "Drive is looking in your Google Drive…",
 };
 
 /** Tiny formatter: **bold**, `code`, paragraphs. Model text is never rendered as HTML. */

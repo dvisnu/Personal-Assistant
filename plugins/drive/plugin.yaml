@@ -1,11 +1,13 @@
 name: drive
 label: Google Drive
 kind: standalone
-version: 0.1.0
+version: 0.2.0
 author: Visnu
 description: >
-  Google Drive through Google's official CLI (gwscli). For now only the guard: a
-  pre_tool_call hook that stops the terminal, code and file tools from using gwscli
-  or its saved login, so Drive can't be reached without the user's permission.
+  Google Drive through Google's official CLI (gwscli): drive_search and drive_read,
+  read-only. A pre_tool_call hook asks the user once per request, and the tools
+  refuse to run without that step. The same hook stops the terminal, code and file
+  tools from using gwscli directly.
 requires_hermes: ">=0.23.0"
+provides_tools: [drive_search, drive_read]
 provides_hooks: [pre_tool_call]

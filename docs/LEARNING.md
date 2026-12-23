@@ -864,3 +864,34 @@ The audit log was empty.
   servers, or a doctored one could send your sign-in elsewhere.
 - **Pop-up rule:** browsers only allow a new tab during a click. So the tab opens at once with a
   "please wait" text, and gets the real address when it's ready.
+
+## Lesson 13: The Drive agent: permission as code (`agents/drive/`, `plugins/drive/`)
+
+- **User decision:** ask once per request for reading, and every time for a change. Asking before
+  every step sounds safer, but people stop reading prompts that come too often.
+- **What is "one request" in code?** Same session AND same turn (Hermes gives both ids to the
+  hook). A new message, another specialist run or 10 minutes later: it asks again.
+- **A check that can fail open isn't enough.** Hermes ignores a hook that crashes, so a bug in our
+  hook would have meant "read without asking". So there are two checks: the hook leaves a one-time
+  *ticket* for that exact call, and the tool refuses without one. No hook, no ticket, no Drive.
+- **The tool learns about the yes by being run.** Hermes doesn't tell the hook what the user
+  answered, but it runs the tool only after a yes. That moment opens the rest of the request.
+- **"Always" is disarmed.** Hermes remembers "session" and "always" answers per `rule_key`. Ours is
+  random each time, so those answers can never become a standing permission.
+- **The model gives words, code builds the query.** Every value is quoted, so text like
+  `x' or title contains '` stays a search word (the same idea as SQL injection).
+- **No web tools for an agent that reads private files.** A document with hidden instructions can
+  try to steer it, but it has no tool that sends anything out.
+- **Two places for "my documents" now** (storage/ and Drive), so the border is written in both the
+  route descriptions and Argus's SOUL: Drive when the user says Drive, otherwise knowledge first.
+
+## Lesson 13.1: What live tests found that unit tests couldn't
+
+- **A no wasn't final.** Unit tests: all green. Live: after Deny, the model simply searched with
+  other words, and the user got the question again, up to three times. Now code allows ONE question
+  per request; the unit test for it was written after the live run showed the need.
+- **A wrong explanation of a right refusal.** Argus turned "permission wasn't given" into "Drive
+  isn't connected". A rule against it didn't help; an EXAMPLE plus a report that states the fact
+  ("It is connected and working") did (Lesson 10.2 again).
+- **Test the no before the yes.** Every live test here was denied or unattended, so nothing private
+  was read while the permission itself was still being tested.

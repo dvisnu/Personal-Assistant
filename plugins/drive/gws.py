@@ -23,6 +23,7 @@ from typing import Callable, Optional
 ALLOWED = {
     ("auth", "status"),
     ("drive", "search_files"), ("drive", "get_file_metadata"), ("drive", "create_file"),
+    ("drive", "read_file_content"),
 }
 TIMEOUT = 60
 

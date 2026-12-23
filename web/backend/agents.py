@@ -15,6 +15,7 @@ AGENTS = {
     "files": ("files", "files", "storage/ only", "Creates, edits, moves, renames and deletes your files. Deletes go to the trash."),
     "news": ("news", "news", "headlines + web", "A short digest of recent news on a topic, with sources."),
     "weather": ("weather", "weather", "forecast only", "Weather now and up to 16 days ahead, for a place you name."),
+    "drive": ("drive", "drive", "read-only, asks first", "Finds and reads files in your Google Drive. Asks once per request."),
 }
 TOOLSETS = {
     "web": ["web_search", "web_extract"],
@@ -22,6 +23,7 @@ TOOLSETS = {
     "file_ops": ["fs_list", "fs_read", "fs_write", "fs_mkdir", "fs_move", "fs_delete"],
     "news_feed": ["news_headlines"],
     "weather": ["weather_forecast"],
+    "drive": ["drive_search", "drive_read"],
 }
 PROVIDERS = {"nvidia": "NVIDIA", "openrouter": "OpenRouter", "gemini": "Google AI Studio"}
 
@@ -80,6 +82,8 @@ def guards() -> list[dict]:
          "active": "file-ops" in enabled["orchestrator"] and fo.get("delegate_to") == "files"},
         {"name": "Drive guard", "description": "Argus's terminal can't reach Google Drive without asking you.",
          "active": "drive" in enabled["orchestrator"]},
+        {"name": "Drive permission", "description": "Nothing in Google Drive is read until you say yes, once per request.",
+         "active": "drive" in enabled["drive"] and ((_config("drive").get("approvals") or {}).get("mode") == "manual")},
         {"name": "Trash", "description": "Nothing is erased until you erase it.", "active": True},
     ]
 

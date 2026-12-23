@@ -1,0 +1,36 @@
+# Drive agent = Hermes profile "drive" (%LOCALAPPDATA%\hermes\profiles\drive).
+# Created with: hermes profile create drive --description "Finds and reads files in the user's Google Drive (read-only, asks first)."
+# Applied by: python scripts/deploy.py drive
+
+# Nemotron: it must really search, read and search again. PRIVACY: it reads private files, so the
+# same chain as the knowledge agent (Lesson 8.4): no Gemini fallback here.
+model:
+  provider: nvidia
+  default: nvidia/nemotron-3-ultra-550b-a55b
+  base_url: https://integrate.api.nvidia.com/v1
+
+fallback_providers:
+  - provider: openrouter
+    model: nvidia/nemotron-3-ultra-550b-a55b:free
+    base_url: https://openrouter.ai/api/v1
+    api_mode: chat_completions
+
+# Least privilege: only drive_search and drive_read. No web tools on purpose: a document with
+# hidden instructions has no way to send what this agent read anywhere.
+platform_toolsets:
+  cli: [drive]
+
+tools:
+  tool_search:
+    enabled: "off"
+
+plugins:
+  enabled: [specialist-guard, drive]
+  disabled: [hermes-mobile-app-connector]
+
+# manual = the permission prompt always reaches a person. Never "off" or "smart" here.
+approvals:
+  mode: manual
+
+display:
+  skin: drive
