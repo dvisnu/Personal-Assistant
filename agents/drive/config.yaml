@@ -1,5 +1,5 @@
 # Drive agent = Hermes profile "drive" (%LOCALAPPDATA%\hermes\profiles\drive).
-# Created with: hermes profile create drive --description "Finds and reads files in the user's Google Drive (read-only, asks first)."
+# Created with: hermes profile create drive --description "Finds and reads files in the user's Google Drive (asks first)."
 # Applied by: python scripts/deploy.py drive
 
 # Nemotron: it must really search, read and search again. PRIVACY: it reads private files, so the
@@ -15,7 +15,7 @@ fallback_providers:
     base_url: https://openrouter.ai/api/v1
     api_mode: chat_completions
 
-# Least privilege: only drive_search and drive_read. No web tools on purpose: a document with
+# Least privilege: only drive_search, drive_read and drive_create. No web tools on purpose: a document with
 # hidden instructions has no way to send what this agent read anywhere.
 platform_toolsets:
   cli: [drive]

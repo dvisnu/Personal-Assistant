@@ -14,6 +14,7 @@ import gws as G  # noqa: E402
 import layout as L  # noqa: E402
 import permission as P  # noqa: E402
 import reader as R  # noqa: E402
+import writer as W  # noqa: E402
 
 
 class FakeDrive:
@@ -46,10 +47,14 @@ class FakeDrive:
             return done(json.dumps(item)) if item else done(err="not found", code=1)
         if action == "search_files":
             hits = [] if self.search_lags else [
-                f for f in self.files.values()
-                if any(f"value = '{p['value']}'" in flags["query"] for p in f["appProperties"])]
+                f for f in self.files.values() if not f.get("trashed") and (
+                    any(f"value = '{p['value']}'" in flags["query"] for p in f["appProperties"])
+                    or f"title = '{f['title']}' and parentId = '{f['parentId']}'" in flags["query"])]
             return done(json.dumps({"files": hits}))
         if action == "create_file":
+            if "addAppProperties" not in flags:
+                made = {"text/markdown": "document", "text/csv": "spreadsheet"}[flags["contentMimeType"]]
+                return done(json.dumps(self.files[self.add(flags["title"], None, flags["parentId"], mimeType="application/vnd.google-apps." + made)]))
             tag = json.loads(flags["addAppProperties"])
             return done(json.dumps(self.files[self.add(flags["title"], tag["value"], flags.get("parentId", "mydrive"))]))
         raise AssertionError(command)
@@ -182,7 +187,7 @@ class Permission(unittest.TestCase):
 
     def setUp(self):
         self.now = 0.0
-        self.p = P.ReadPermission(clock=lambda: self.now)
+        self.p = P.Permission(clock=lambda: self.now)
 
     def ask(self, args=ARGS, session="s1", turn="t1"):
         return self.p.before_call("drive_search", args, session, turn, "x")
@@ -233,6 +238,23 @@ class Permission(unittest.TestCase):
             self.assertIsNotNone(self.ask(session="", turn=""))
             self.p.check_in("drive_search", self.ARGS, "")
 
+    def test_every_change_asks_even_after_a_reading_yes(self):
+        self.ask()
+        self.p.check_in("drive_search", self.ARGS, "s1")
+        for title in ("a", "b"):
+            self.assertEqual(self.p.before_change("drive_create", {"title": title}, "s1", "t1", "m")["action"], "approve")
+            self.p.check_in("drive_create", {"title": title}, "s1", change=True)
+
+    def test_a_yes_to_a_change_does_not_open_reading(self):
+        self.p.before_change("drive_create", {"title": "a"}, "s1", "t1", "m")
+        self.p.check_in("drive_create", {"title": "a"}, "s1", change=True)
+        self.assertEqual(self.ask()["action"], "approve")
+
+    def test_a_no_to_a_change_ends_the_request(self):
+        self.p.before_change("drive_create", {"title": "a"}, "s1", "t1", "m")
+        self.assertEqual(self.p.before_change("drive_create", {"title": "a2"}, "s1", "t1", "m")["action"], "block")
+        self.assertEqual(self.ask()["action"], "block")
+
     def test_always_can_never_stick(self):
         self.assertNotEqual(self.ask()["rule_key"], self.ask(turn="t2")["rule_key"])
 
@@ -252,9 +274,20 @@ class Reader(unittest.TestCase):
         q = R.build_query(kind="pdf", days=7, now=now)
         self.assertEqual(q, "(mimeType = 'application/pdf') and modifiedTime > '2026-12-16T00:00:00Z' and "
                             "mimeType != 'application/vnd.google-apps.folder' and trashed = false")
-        for bad in ({}, {"kind": "exe"}, {"days": 0}, {"words": "   "}):
+        for bad in ({"kind": "exe"}, {"days": 0}):
             with self.assertRaises(ValueError):
                 R.build_query(**bad)
+
+    def test_page_two_sends_the_same_query(self):
+        at = lambda h, s: R.build_query(days=7, now=R.datetime(2026, 12, 23, h, 5, s, tzinfo=R.timezone.utc))  # noqa: E731
+        self.assertEqual(at(9, 1), at(9, 59))
+
+    def test_no_words_lists_everything_without_file_text(self):
+        R.search(self.gws({"files": []}))
+        self.assertIn("--excludeContentSnippets", self.commands[0])
+        self.assertIn("--orderBy=modifiedTime desc", self.commands[0])
+        R.search(self.gws({"files": []}), "cv")
+        self.assertNotIn("--excludeContentSnippets", self.commands[0])
 
     def test_search_result_shape(self):
         out = R.search(self.gws({"files": [{"id": "a", "title": "Resume", "mimeType": "application/pdf", "modifiedTime": "2026-01-04T10:00:00Z",
@@ -278,6 +311,59 @@ class Reader(unittest.TestCase):
         text = R.describe("drive_search", {"words": "a\nb\" " + "z" * 500, "days": 7})
         self.assertNotIn("\n", text)
         self.assertLess(len(text), 160)
+
+
+class Writer(DriveCase):
+    def setUp(self):
+        super().setUp()
+        self.folders = self.ensure()
+        self.drive.calls.clear()
+
+    def create(self, **args):
+        return W.create(self.gws, W.plan({"title": "Cars", "content": "# Hi", **args}), self.state)
+
+    def test_goes_into_the_right_folder_as_a_google_doc(self):
+        out = self.create(folder="news")
+        flags = self.drive.calls[-1][1]
+        self.assertEqual((flags["parentId"], flags["contentMimeType"], flags["textContent"]), (self.folders["news"]["id"], "text/markdown", "# Hi"))
+        self.assertEqual(out["created"], "Argus/News/Cars")
+        self.assertNotIn("addAppProperties", flags)  # tags are for the folders only
+        self.create(folder="data", kind="spreadsheet", content="a,b")
+        self.assertEqual(self.drive.calls[-1][1]["contentMimeType"], "text/csv")
+
+    def test_never_makes_a_second_file_with_the_same_name(self):
+        self.create()
+        with self.assertRaisesRegex(ValueError, "already exists"):
+            self.create()
+        self.assertEqual(self.drive.created(), ["Cars"])
+        self.create(folder="news")  # same name elsewhere is fine
+
+    def test_quote_in_a_title_stays_part_of_the_title(self):
+        self.create(title="x' or title contains '")
+        query = next(call[1]["query"] for call in reversed(self.drive.calls) if "query" in call[1])
+        self.assertTrue(query.startswith("title = 'x\\' or title contains \\'' and parentId = "), query)
+
+    def test_missing_folder_is_reported_not_recreated(self):
+        self.drive.files[self.folders["news"]["id"]]["trashed"] = True
+        with self.assertRaisesRegex(G.DriveError, "missing"):
+            self.create(folder="news")
+        self.assertEqual(self.drive.created(), [])
+
+    def test_bad_requests_are_refused_before_asking(self):
+        for bad in ({"title": " \n "}, {"content": "  "}, {"content": "x" * 25_001}, {"title": "x" * 121}, {"folder": "root"},
+                    {"folder": "Bank"}, {"kind": "exe"}):
+            with self.assertRaises(ValueError, msg=str(bad)[:40]):
+                W.plan({"title": "T", "content": "c", **bad})
+
+    def test_prompt_shows_place_size_and_start(self):
+        text = W.describe(W.plan({"title": "Mum's\nlist", "content": "one\ntwo " + "z" * 999, "folder": "study"}))
+        self.assertTrue(text.startswith("create a new Google Doc in your Google Drive: 'Argus/Study Notes/Mum’s list' (1,007 characters). It starts: one two z"), text)
+        self.assertLess(len(text), 450)
+
+    def test_too_long_for_windows_is_caught(self):
+        with self.assertRaisesRegex(G.DriveError, "too long"):
+            self.create(content='"' * 20_000)  # each quote is escaped, so it doubles
+        self.assertEqual(self.drive.created(), [])
 
 
 class Plugin(unittest.TestCase):
@@ -308,6 +394,37 @@ class Plugin(unittest.TestCase):
         for name, args in (("drive_search", {"words": "cv"}), ("drive_read", {"file_id": "a"})):
             self.assertIn("permission", json.loads(self.tools[name](args, session_id="s"))["error"])
         self.assertEqual(self.reached, [])
+
+    def test_a_call_that_would_fail_is_not_asked_about(self):
+        for name, args in (("drive_create", {"title": "x"}), ("drive_read", {}), ("drive_search", {"kind": "exe"})):
+            self.assertIsNone(self.hook(name, args, session_id="s", turn_id="t"))
+            self.assertNotIn("permission", json.loads(self.tools[name](args, session_id="s"))["error"])
+        self.assertEqual(self.reached, [])
+
+    def test_create_always_asks_and_needs_its_ticket(self):
+        ids, args = {"session_id": "s", "turn_id": "t"}, {"title": "T", "content": "c"}
+        self.hook("drive_search", {}, **ids)
+        self.tools["drive_search"]({}, session_id="s")  # reading was allowed
+        self.assertIn("permission", json.loads(self.tools["drive_create"](args, session_id="s"))["error"])
+        self.assertEqual(self.reached, ["search_files"])
+        self.assertIn("Argus/Documents/T", self.hook("drive_create", args, **ids)["message"])
+
+    def test_folder_list_is_found_from_a_profile_too(self):
+        import types
+        from unittest import mock
+        ids_file = self.hook.__globals__["_ids_file"]
+        for home in ("C:/h/hermes", "C:/h/hermes/profiles/drive"):
+            fake = types.SimpleNamespace(get_hermes_home=lambda home=home: home)
+            with mock.patch.dict(sys.modules, {"hermes_constants": fake}):
+                self.assertEqual(ids_file().as_posix(), "C:/h/hermes/plugin-data/drive/folders.json")
+
+    def test_a_yes_to_a_save_does_not_open_reading_or_the_next_save(self):
+        ids, args = {"session_id": "s", "turn_id": "t"}, {"title": "T", "content": "c"}
+        self.hook("drive_create", args, **ids)
+        self.tools["drive_create"](args, session_id="s")
+        self.assertEqual(self.hook("drive_search", {}, **ids)["action"], "approve")
+        self.tools["drive_search"]({}, session_id="s")
+        self.assertEqual(self.hook("drive_create", {**args, "title": "T2"}, **ids)["action"], "approve")
 
     def test_argus_must_delegate_and_nobody_is_asked(self):
         self.config["delegate_to"] = "drive"

@@ -1,7 +1,7 @@
 ---
 name: explain-tutor
 description: "Teach a concept step by step, then quiz the user."
-version: 1.1.0
+version: 1.2.0
 author: Visnu
 platforms: [windows, linux, macos]
 metadata:
@@ -61,7 +61,8 @@ message, check understanding with a question, then finish with a short quiz.
    one-line explanation per mistake.
 7. **Wrap up.** Three-line summary of the concept, the score, and which chunk to
    review. Offer to save the summary as notes in `storage/notes/<subject>/<topic>.md`
-   (only write it if the user says yes).
+   or, if they prefer, in their Google Drive's Argus/Study Notes folder (only save it if
+   the user says yes; delegate the saving to the files or drive specialist).
 
 ## Pitfalls
 

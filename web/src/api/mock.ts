@@ -295,8 +295,8 @@ const AGENTS: AgentInfo[] = [
   { id: "weather", name: "weather", subtitle: "forecast only", job: "Weather now and up to 16 days ahead, for a place you name.",
     models: ["Gemini 3.5 Flash Lite · Google AI Studio", "Nemotron 3 Ultra · NVIDIA"], tools: ["weather_forecast"],
     soulPath: "agents/weather/SOUL.md", soul: SOULS.weather },
-  { id: "drive", name: "drive", subtitle: "read-only, asks first", job: "Finds and reads files in your Google Drive. Asks once per request.",
-    models: ["Nemotron 3 Ultra · NVIDIA", "Nemotron 3 Ultra · OpenRouter"], tools: ["drive_search", "drive_read"],
+  { id: "drive", name: "drive", subtitle: "asks first", job: "Finds and reads files in your Google Drive, and saves new ones to your Argus folders. Asks before each.",
+    models: ["Nemotron 3 Ultra · NVIDIA", "Nemotron 3 Ultra · OpenRouter"], tools: ["drive_search", "drive_read", "drive_create"],
     soulPath: "agents/drive/SOUL.md", soul: SOULS.drive },
 ];
 

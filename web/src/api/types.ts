@@ -151,7 +151,7 @@ export interface Delegation {
 export interface ApprovalRequest {
   id: string;
   agent: AgentId;
-  action: "delete" | "overwrite" | "look in";
+  action: "delete" | "overwrite" | "look in" | "create";
   path: string;
   detail: string;
 }

@@ -89,7 +89,7 @@ delegation:
         - name: weather
           description: "Weather at a named place: now, a given day or part of a day, up to 16 days ahead (temperature, rain, wind). Not for climate or 'best season to visit' questions (that's research)."
         - name: drive
-          description: "The user's Google Drive, read-only: find a file, answer from it, summarise or compare Drive files, list recent ones. Use when the user says 'my Drive', 'Google Doc', 'Google Sheet' or gives a Drive link. Not for files in storage/ (knowledge)."
+          description: "The user's Google Drive: find a file, answer from it, summarise or compare Drive files, list recent ones, save text as a new Doc or Sheet. Can't change or delete files. Use when the user says 'my Drive', 'Google Doc', 'Google Sheet' or gives a Drive link. Not for files in storage/ (knowledge)."
   # Free tiers: Argus and research share one NVIDIA key (40 requests/min).
   # Default is 10 parallel children; 2 keeps a burst from hitting the limit.
   max_concurrent_children: 2

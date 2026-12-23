@@ -895,3 +895,20 @@ The audit log was empty.
   ("It is connected and working") did (Lesson 10.2 again).
 - **Test the no before the yes.** Every live test here was denied or unattended, so nothing private
   was read while the permission itself was still being tested.
+
+## Lesson 14: Saving to Drive (`plugins/drive/writer.py`)
+
+- **Reading and changing need different rules.** One yes opens reading for the whole request. A yes
+  to a save covers that one save: not the next save, and not reading.
+- **Ask about something specific.** The card shows the type, the exact place
+  (`Argus/Research/...`), the size and the first lines. "Allow Drive?" would be a blind yes.
+- **Check first, ask second.** An empty title or unknown folder is refused before the card appears,
+  so you're never asked to approve something that was going to fail.
+- **The model picks a folder from a list, not a path.** Code turns "research" into the real folder.
+  If that folder is missing, the save stops, so nothing lands in a random place.
+- **Create can't become replace.** Drive allows two files with the same name, so code looks first
+  and refuses. Nothing in `writer.py` can change or delete an existing file.
+- **Specialists can't see the chat.** "Save that" means nothing to the Drive agent, so Argus must
+  pass the complete text in the goal.
+- **Bug from the first real use:** page 2 of a file list failed. Google wants exactly the same query
+  for every page, but ours contained the current second. Now it uses whole days.

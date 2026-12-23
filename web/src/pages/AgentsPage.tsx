@@ -136,7 +136,7 @@ export function AgentsPage() {
                 <div><div className="font-mono text-[13px]">{s.name}</div><div className="text-[13px] text-muted">{s.description}</div></div>
               </div>
             ))}
-            <div className="border-t border-line-soft pt-3 text-[12px] text-muted">Coming later: saving and editing in Google Drive (Phase 6), always-on gateway and scheduled jobs (Phase 7).</div>
+            <div className="border-t border-line-soft pt-3 text-[12px] text-muted">Coming later: editing and organising in Google Drive (Phase 6), always-on gateway and scheduled jobs (Phase 7).</div>
           </Card>
         </div>
       </div>

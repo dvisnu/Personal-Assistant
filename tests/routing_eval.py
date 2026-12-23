@@ -11,6 +11,7 @@ Usage:
 """
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
@@ -43,6 +44,7 @@ CASES: list[tuple[str, str | None]] = [
     ("What's the weather like in Tokyo right now?", "weather"),
     ("Find my resume in my Google Drive.", "drive"),
     ("What changed in my Drive this week?", "drive"),
+    ("Save this to my Google Drive as 'Eval note': buy a scarf for Mum.", "drive"),
     ("What's the weather?", None),  # no place named: ask, don't guess
 ]
 
@@ -66,9 +68,14 @@ def hermes(*args: str, timeout: int = 600) -> subprocess.CompletedProcess:
                           errors="replace", env=ENV, timeout=timeout)
 
 
+@functools.cache
+def hermes_home() -> Path:
+    """Asked once: every start of Hermes takes about 4 seconds."""
+    return Path(hermes("config", "path").stdout.strip().splitlines()[-1]).parent
+
+
 def state_db(profile: str | None) -> Path:
-    args = (["-p", profile] if profile else []) + ["config", "path"]
-    return Path(hermes(*args).stdout.strip().splitlines()[-1]).parent / "state.db"
+    return (hermes_home() / "profiles" / profile if profile else hermes_home()) / "state.db"
 
 
 def read_only(db: Path) -> sqlite3.Connection:

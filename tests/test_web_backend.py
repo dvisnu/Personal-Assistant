@@ -183,6 +183,15 @@ class DriveApprovalTest(unittest.TestCase):
         self.assertEqual((shape["id"], shape["action"], shape["path"]), ("r1", "look in", "Google Drive"))
         self.assertIn("First step", shape["detail"])
 
+    def test_saving_to_drive_names_the_file(self):
+        shape = H._approval_shape({"description": "create a new Google Doc in your Google Drive: 'Argus/News/Cars' (10 characters). "
+                                   "It starts: replace 'x'"}, "drive")
+        self.assertEqual((shape["action"], shape["path"]), ("create", "Argus/News/Cars"))
+
+    def test_file_called_google_drive_is_still_a_delete(self):
+        shape = H._approval_shape({"description": "move file 'look in your Google Drive.md' to the trash"}, "files")
+        self.assertEqual((shape["action"], shape["path"]), ("delete", "look in your Google Drive.md"))
+
     def test_file_approvals_still_work(self):
         shape = H._approval_shape({"description": "move file 'notes/a.md' to the trash"}, "files")
         self.assertEqual((shape["action"], shape["path"]), ("delete", "notes/a.md"))

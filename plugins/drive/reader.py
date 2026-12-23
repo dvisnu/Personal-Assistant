@@ -43,12 +43,11 @@ def build_query(words: str = "", kind: str = "", days: Optional[int] = None, fol
         days = int(days)
         if not 1 <= days <= 3650:
             raise ValueError("days must be between 1 and 3650")
+        # Whole days: page 2 must send exactly the same query as page 1, or Google refuses it.
         since = (now or datetime.now(timezone.utc)) - timedelta(days=days)
-        parts.append(f"modifiedTime > {quote(since.strftime('%Y-%m-%dT%H:%M:%SZ'))}")
+        parts.append(f"modifiedTime > {quote(since.strftime('%Y-%m-%dT00:00:00Z'))}")
     if folder_id:
         parts.append(f"parentId = {quote(folder_id)}")
-    if not parts:
-        raise ValueError("give words, a kind, days or a folder_id to search for")
     if kind != "folder" and not folder_id:
         parts.append(f"mimeType != {quote(KINDS['folder'][0])}")
     return " and ".join(parts + ["trashed = false"])
@@ -78,7 +77,8 @@ def search(gws: Gws, words: str = "", kind: str = "", days: Optional[int] = None
            limit: int = 10, page: str = "") -> dict:
     query = build_query(words, kind, days, folder_id)
     answer = gws.call("drive", "search_files", query=query, pageSize=max(1, min(int(limit), MAX_RESULTS)),
-                      orderBy=None if words else "modifiedTime desc", pageToken=page or None)
+                      orderBy=None if words.strip() else "modifiedTime desc", pageToken=page or None,
+                      excludeContentSnippets=not words.strip())  # a plain list needs no text from the files
     files = [_item(f) for f in answer.get("files") or []]
     result = {"files": files, "count": len(files)}
     if len(words.split()) > MAX_WORDS:

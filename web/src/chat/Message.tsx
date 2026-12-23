@@ -22,9 +22,10 @@ export function RichText({ text }: { text: string }) {
     <>
       {paras.map((p, i) => (
         <p key={i} className="whitespace-pre-wrap [&+p]:mt-2.5">
-          {p.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, j) =>
+          {p.split(/(\*\*[^*]+\*\*|`[^`]+`|https:\/\/(?:docs|drive)\.google\.com\/[^\s)>\]]+)/g).map((part, j) =>
             part.startsWith("**") && part.endsWith("**") ? <b key={j} className="font-semibold">{part.slice(2, -2)}</b>
             : part.startsWith("`") && part.endsWith("`") ? <code key={j} className="rounded bg-[#f1f2f5] px-1 font-mono text-[12.5px]">{part.slice(1, -1)}</code>
+            : /^https:\/\/(docs|drive)\.google\.com\//.test(part) ? <a key={j} href={part} target="_blank" rel="noreferrer" className="break-all text-accent hover:underline">{part}</a>
             : <Fragment key={j}>{part}</Fragment>,
           )}
         </p>

@@ -26,6 +26,7 @@ ALLOWED = {
     ("drive", "read_file_content"),
 }
 TIMEOUT = 60
+MAX_COMMAND = 32_000  # Windows refuses command lines over 32,767 characters
 
 Run = Callable[..., subprocess.CompletedProcess]
 
@@ -85,6 +86,8 @@ class Gws:
                 command.append(f"--{name}")
             elif value not in (None, False):
                 command.append(f"--{name}={value}")
+        if len(subprocess.list2cmdline(command)) > MAX_COMMAND:
+            raise DriveError("the text is too long to send in one go: split it into smaller files")
         try:
             result = self._run(command, capture_output=True, text=True, encoding="utf-8",
                                errors="replace", stdin=subprocess.DEVNULL, timeout=TIMEOUT,

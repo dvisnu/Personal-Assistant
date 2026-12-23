@@ -1,4 +1,4 @@
-"""Permission for Google Drive, enforced in code: ask once per request for reading.
+"""Permission for Google Drive, enforced in code: once per request for reading, EVERY time for a change.
 
 Two checks, because Hermes ignores a hook that crashes ("hook failures never block"):
   1. before_call (the pre_tool_call hook) asks the user, and leaves a one-time TICKET for this
@@ -39,7 +39,7 @@ def _call_key(session: str, tool: str, args: Optional[dict]) -> tuple:
     return session or "", tool, json.dumps(args or {}, sort_keys=True, default=str)
 
 
-class ReadPermission:
+class Permission:
     def __init__(self, clock: Callable[[], float] = time.monotonic):
         self.clock, self.lock = clock, threading.Lock()
         self.tickets: dict[tuple, tuple[str, float]] = {}  # call -> (turn, expires)
@@ -65,10 +65,25 @@ class ReadPermission:
             self.tickets[_call_key(session, tool, args)] = (turn or "", self.clock() + TICKET_SECONDS)
             if granted:
                 return None
-        return {"action": "approve", "rule_key": f"{tool}:{uuid.uuid4().hex}",
-                "message": f"look in your Google Drive for this request (search and read only). First step: {first_step}"}
+        return self._question(tool, f"look in your Google Drive for this request (search and read only). First step: {first_step}")
 
-    def check_in(self, tool: str, args: Optional[dict], session: str) -> None:
+    def before_change(self, tool: str, args: Optional[dict], session: str, turn: str, message: str) -> dict:
+        """Always asks: neither a reading grant nor an earlier change covers this one."""
+        request = (session, turn)
+        with self.lock:
+            self._clean()
+            if session and turn:
+                if request in self.asked:
+                    return {"action": "block", "message": NO_YES}
+                self.asked[request] = self.clock() + TICKET_SECONDS
+            self.tickets[_call_key(session, tool, args)] = (turn or "", self.clock() + TICKET_SECONDS)
+        return self._question(tool, message)
+
+    @staticmethod
+    def _question(tool: str, message: str) -> dict:
+        return {"action": "approve", "rule_key": f"{tool}:{uuid.uuid4().hex}", "message": message}
+
+    def check_in(self, tool: str, args: Optional[dict], session: str, *, change: bool = False) -> None:
         with self.lock:
             self._clean()
             ticket = self.tickets.pop(_call_key(session, tool, args), None)
@@ -76,6 +91,10 @@ class ReadPermission:
                 raise NoPermission("Google Drive was not opened: the user's permission step didn't run. "
                                    "Don't try again; report this.")
             turn = ticket[0]
-            if session and turn and (session, turn) not in self.grants:
+            if not (session and turn):
+                return
+            if change:  # a yes to one change is a yes to that change only
+                self.asked.pop((session, turn), None)
+            elif (session, turn) not in self.grants:
                 self.grants[(session, turn)] = self.clock() + GRANT_SECONDS
                 self.asked.pop((session, turn), None)  # when the grant runs out, asking again is fine

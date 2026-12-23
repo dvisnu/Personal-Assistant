@@ -1,13 +1,14 @@
 name: drive
 label: Google Drive
 kind: standalone
-version: 0.2.0
+version: 0.3.0
 author: Visnu
 description: >
   Google Drive through Google's official CLI (gwscli): drive_search and drive_read,
-  read-only. A pre_tool_call hook asks the user once per request, and the tools
+  and drive_create (new files in the Argus/ folders only). A pre_tool_call hook asks
+  the user once per request for reading and every time for creating, and the tools
   refuse to run without that step. The same hook stops the terminal, code and file
   tools from using gwscli directly.
 requires_hermes: ">=0.23.0"
-provides_tools: [drive_search, drive_read]
+provides_tools: [drive_search, drive_read, drive_create]
 provides_hooks: [pre_tool_call]
