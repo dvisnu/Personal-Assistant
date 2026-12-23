@@ -934,3 +934,33 @@ The audit log was empty.
 - **Documentation said no, the test said yes.** Google's docs say our sign-in can only change files
   Argus created, yet renaming another Google Doc worked. The same test had a side effect I hadn't
   expected (the "last modified" date changed), so later tests used files made for testing.
+
+## Lesson 16: Ask everywhere, clean-up report, and fewer prompts
+
+- **User decision (replaces Lesson 13's):** reading Drive no longer asks. Only changes do. A prompt
+  you always approve protects nothing and teaches you to click without reading. What still guards
+  reading: the Drive agent has no web or terminal tools, so what it reads has no way out.
+- **Two specialists, one question.** When you don't say where a document is, Argus asks knowledge
+  and drive in ONE delegate_task call. They work side by side, so you wait for the slower one, not
+  for both. Each fact keeps its own source, and "it failed" is never reported as "found nothing".
+- **Let code count.** A model can't compare thousands of file names. `report.py` does it; the model
+  only passes the result on.
+- **Real data broke the first version twice**, while all its tests were green:
+  - It read the newest 3,000 files and would have said "no old files" about a Drive with 11,787.
+    Now it reads up to 1,000 files per page, and a Drive too big to finish is read from both ends,
+    with a warning. A result from half the data must say so.
+  - It called files of the same size "probably identical". Among thousands of photos, equal sizes
+    happen by chance (the birthday problem). Now only same name AND same size counts as "very likely".
+- **Look at real data without exposing it.** These checks printed counts and types, never file names.
+- **An instruction is a wish, code is a limit.** The Drive agent's SOUL said "at most 5 searches".
+  Asked "do I have anything about my car?", the live model did more than 25 (garage, tyre, spare
+  parts...) and never got to an answer. Now `budget.py` counts, and search 7 returns "not run,
+  answer from what you have". It is a normal result, not an error or a block, because the agent is
+  taught to report a block as "you denied permission".
+- **Every line a tool returns costs time twice:** the model reads it, then types it again. The first
+  report was 18,000 characters and took the free model 9 minutes. It now shows the top 5 per
+  section, plus the total counts.
+- **A tool's option names are instructions too.** `folder: "all"` meant "all Argus folders". The model
+  read it as "all of Drive", searched a small corner, and reported "nothing in your Drive". It is now
+  called `argus`, and a search limited to one place says in its result what it did NOT search. A
+  wrong "not found" is worse than an error, because nothing looks broken.

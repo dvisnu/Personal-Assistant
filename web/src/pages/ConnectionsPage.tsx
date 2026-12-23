@@ -87,7 +87,7 @@ function DriveCard() {
             <CardTitle>Google Drive</CardTitle>
             <span role="status" className={cn("rounded-full px-2 py-0.5 text-[12px] font-medium", pillStyle)}>{pill}</span>
           </div>
-          <p className="text-[13px] text-muted">Find and read your files, and save new ones to an Argus folder.</p>
+          <p className="text-[13px] text-muted">Find and read your files, and save, edit or organise them. Argus reads without asking, and asks before every change.</p>
         </div>
         {drive.state === "ready" && (
           <Button variant="primary" size="lg" disabled={!!busy || !drive.guardReady} onClick={signIn}>
@@ -107,7 +107,7 @@ function DriveCard() {
         <div className="flex gap-2.5 rounded-lg border border-warn-line bg-warn-bg px-3.5 py-2.5 text-[13px]">
           <ShieldAlert size={18} className="mt-0.5 shrink-0 text-files" aria-hidden />
           <span>{connected
-            ? "The Drive safety guard isn't running, so Argus's terminal could reach your Drive without asking. Restart Hermes, or disconnect."
+            ? "The Drive safety guard isn't running, so Argus's terminal could change your Drive without asking. Restart Hermes, or disconnect."
             : "Sign-in is locked until the Drive safety guard is running. Run scripts/deploy.py, then restart Hermes."}</span>
         </div>
       )}

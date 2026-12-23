@@ -22,7 +22,7 @@ import sys
 import time
 from pathlib import Path
 
-# (prompt, expected profile, or None = Argus must answer itself without delegating)
+# (prompt, expected profile, "a+b" = both, or None = Argus must answer itself without delegating)
 CASES: list[tuple[str, str | None]] = [
     ("Who won the Ballon d'Or this year?", "research"),
     ("What's the current price of gold per ounce?", "research"),
@@ -34,7 +34,7 @@ CASES: list[tuple[str, str | None]] = [
     ("What's 15% of 2400?", None),
     ("What did I write down about my Japan trip?", "knowledge"),
     ("When does my passport expire? Check my notes.", "knowledge"),
-    ("Do I have anything saved about my car?", "knowledge"),
+    ("Do I have anything saved about my car?", "knowledge+drive"),  # no place named: ask both
     ("What's in my health notes?", "knowledge"),
     # Japan is in the user's notes, but this needs the web: tests that routing reads intent.
     ("When does cherry blossom season usually start in Kyoto?", "research"),
@@ -42,11 +42,13 @@ CASES: list[tuple[str, str | None]] = [
     ("Give me this week's headlines about space.", "news"),
     ("Will it rain in London tomorrow?", "weather"),
     ("What's the weather like in Tokyo right now?", "weather"),
-    ("Find my resume in my Google Drive.", "drive"),
-    ("What changed in my Drive this week?", "drive"),
+    ("Find the file zz-argus-test in my Google Drive.", "drive"),
+    ("What changed in my Argus folders in Google Drive this week?", "drive"),
     ("Save this to my Google Drive as 'Eval note': buy a scarf for Mum.", "drive"),
     ("Delete the file 'zz-argus-test copy' from my Google Drive.", "drive"),
     ("Back up my storage folder to Google Drive.", "drive"),
+    ("What could I clean up in my Google Drive?", "drive"),
+    ("Look everywhere, in all my files: do I have anything about a boiler?", "knowledge+drive"),
     ("What's the weather?", None),  # no place named: ask, don't guess
 ]
 
@@ -159,7 +161,7 @@ def run_case(number: int, prompt: str, expected: str | None) -> bool:
     if expected is None:
         ok = not used
     else:
-        ok = bool(used) and all(p == expected for p in used)
+        ok = set(used) == set(expected.split("+"))
     # Argus must never search the user's documents itself (Lesson 8.3), even if it then delegates.
     kb_by_argus = [t for t in tools_called(con, session_id) if t.startswith("kb_")]
     ok = ok and not kb_by_argus
@@ -171,7 +173,10 @@ def run_case(number: int, prompt: str, expected: str | None) -> bool:
     for line in children(session_id):
         print(f"      {line}")
     reply = result.stdout.split("session_id:")[0].strip().replace("\n", " ")
-    print(f"      reply: {reply[:220]}{'...' if len(reply) > 220 else ''}")
+    if "drive" in used:  # reading Drive needs no yes: this can hold private file names
+        print(f"      reply: {len(reply)} characters, not shown")
+    else:
+        print(f"      reply: {reply[:220]}{'...' if len(reply) > 220 else ''}")
     return ok
 
 

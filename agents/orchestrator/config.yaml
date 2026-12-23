@@ -81,7 +81,7 @@ delegation:
         - name: research
           description: "Web research. Use for anything needing current, recent or checkable facts (results, prices, versions, 'latest', 'this year') or when sources are wanted. Answers a QUESTION with a cited brief. Not for a round-up of news (news) or the weather (weather)."
         - name: knowledge
-          description: "The user's own documents (notes and files saved in storage/). Use when the user asks about 'my notes', 'my files', 'what did I write/save about X'. Read-only; answers cite file and line."
+          description: "The user's own documents in storage/ (notes and files). Use when the user asks about 'my notes', 'my files', 'what did I write/save about X'. Read-only; answers cite file and line."
         - name: files
           description: "Changes to the user's files in storage/: create or write a note or document (.md .txt .docx), add to a list, make folders, move, rename, sort or delete files. Use when the user wants files CHANGED or organised. Not for questions about what files say (that's knowledge)."
         - name: news
@@ -89,7 +89,7 @@ delegation:
         - name: weather
           description: "Weather at a named place: now, a given day or part of a day, up to 16 days ahead (temperature, rain, wind). Not for climate or 'best season to visit' questions (that's research)."
         - name: drive
-          description: "The user's Google Drive: find a file, answer from it, summarise or compare Drive files, list recent ones, save text as a new Doc or Sheet, edit, copy, rename, move or delete Drive files, back up storage/ to Drive. Use when the user says 'my Drive', 'Google Doc', 'Google Sheet' or gives a Drive link. Not for files in storage/ (knowledge)."
+          description: "The user's Google Drive: find a file, answer from it, summarise or compare Drive files, list recent ones, report duplicates and old or large files, save text as a new Doc or Sheet, edit, copy, rename, move or delete Drive files, back up storage/ to Drive. Use when the user says 'my Drive', 'Google Doc', 'Google Sheet' or gives a Drive link. Not for files in storage/ (knowledge). If the user asks about their own documents without saying where, ask knowledge AND drive in one call."
   # Free tiers: Argus and research share one NVIDIA key (40 requests/min).
   # Default is 10 parallel children; 2 keeps a burst from hitting the limit.
   max_concurrent_children: 2

@@ -143,6 +143,8 @@ export interface TraceStep {
 
 export interface Delegation {
   agent: Exclude<AgentId, "argus">;
+  /** Asked at the same time as `agent` ("look everywhere"). */
+  also?: Exclude<AgentId, "argus">[];
   steps: number;
   durationMs?: number;
   status: "running" | "waiting" | "done" | "failed";
@@ -151,7 +153,7 @@ export interface Delegation {
 export interface ApprovalRequest {
   id: string;
   agent: AgentId;
-  action: "delete" | "overwrite" | "look in" | "create" | "rename" | "move" | "rename and move" | "copy" | "edit" | "back up";
+  action: "delete" | "overwrite" | "create" | "rename" | "move" | "rename and move" | "copy" | "edit" | "back up";
   path: string;
   detail: string;
 }
@@ -185,12 +187,12 @@ export interface ChatSummary {
 
 /** Events streamed while Argus works on one message (a "run"). */
 export type RunEvent =
-  | { type: "delegation.start"; agent: Delegation["agent"]; goal: string }
+  | { type: "delegation.start"; agent: Delegation["agent"]; also?: Delegation["agent"][]; goal: string }
   | { type: "tool.started"; step: TraceStep }
   | { type: "tool.completed"; stepId: string; status: "done" | "error"; durationMs: number }
   | { type: "approval.request"; approval: ApprovalRequest }
   | { type: "approval.resolved"; approvalId: string; choice: "approved" | "denied" }
-  | { type: "delegation.complete"; agent: Delegation["agent"]; steps: number; durationMs: number; ok: boolean }
+  | { type: "delegation.complete"; agent: Delegation["agent"]; also?: Delegation["agent"][]; steps: number; durationMs: number; ok: boolean }
   | { type: "message.delta"; text: string }
   | { type: "run.completed"; text: string; citations?: Citation[]; report?: FileReport }
   | { type: "run.failed"; error: string };

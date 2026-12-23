@@ -15,7 +15,7 @@ AGENTS = {
     "files": ("files", "files", "storage/ only", "Creates, edits, moves, renames and deletes your files. Deletes go to the trash."),
     "news": ("news", "news", "headlines + web", "A short digest of recent news on a topic, with sources."),
     "weather": ("weather", "weather", "forecast only", "Weather now and up to 16 days ahead, for a place you name."),
-    "drive": ("drive", "drive", "asks first", "Finds and reads files in your Google Drive, saves new ones, edits, organises and trashes them, and backs up storage. Asks first."),
+    "drive": ("drive", "drive", "asks before changes", "Finds and reads files in your Google Drive, saves new ones, edits, organises and trashes them, backs up storage and reports what could be cleaned up. Asks before every change."),
 }
 TOOLSETS = {
     "web": ["web_search", "web_extract"],
@@ -23,7 +23,7 @@ TOOLSETS = {
     "file_ops": ["fs_list", "fs_read", "fs_write", "fs_mkdir", "fs_move", "fs_delete"],
     "news_feed": ["news_headlines"],
     "weather": ["weather_forecast"],
-    "drive": ["drive_search", "drive_read", "drive_create", "drive_trash", "drive_move", "drive_copy", "drive_edit_doc", "drive_edit_sheet", "drive_backup"],
+    "drive": ["drive_search", "drive_read", "drive_report", "drive_create", "drive_trash", "drive_move", "drive_copy", "drive_edit_doc", "drive_edit_sheet", "drive_backup"],
 }
 PROVIDERS = {"nvidia": "NVIDIA", "openrouter": "OpenRouter", "gemini": "Google AI Studio"}
 
@@ -80,9 +80,9 @@ def guards() -> list[dict]:
          "active": "file-ops" in enabled["files"] and ((_config("files").get("approvals") or {}).get("mode") == "manual")},
         {"name": "Side-door guard", "description": "Argus's terminal can't touch storage/: changes go through files.",
          "active": "file-ops" in enabled["orchestrator"] and fo.get("delegate_to") == "files"},
-        {"name": "Drive guard", "description": "Argus's terminal can't reach Google Drive without asking you.",
+        {"name": "Drive guard", "description": "Argus's terminal can't reach Google Drive: only the Drive agent can.",
          "active": "drive" in enabled["orchestrator"]},
-        {"name": "Drive permission", "description": "Reading Google Drive needs your yes once per request; every save, edit, move, copy, backup or delete needs it each time.",
+        {"name": "Drive permission", "description": "Every save, edit, move, copy, backup or delete in Google Drive needs your yes. Reading doesn't.",
          "active": "drive" in enabled["drive"] and ((_config("drive").get("approvals") or {}).get("mode") == "manual")},
         {"name": "Trash", "description": "Nothing is erased until you erase it.", "active": True},
     ]

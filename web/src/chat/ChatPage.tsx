@@ -111,7 +111,7 @@ export function ChatPage() {
   const onEvent = useCallback((e: RunEvent) => {
     switch (e.type) {
       case "delegation.start":
-        updateReply((m) => ({ ...m, delegation: { agent: e.agent, steps: 0, status: "running" } }));
+        updateReply((m) => ({ ...m, delegation: { agent: e.agent, also: e.also, steps: 0, status: "running" } }));
         break;
       case "tool.started":
         setRun((r) => r && { ...r, steps: [...r.steps, e.step] });
@@ -128,7 +128,7 @@ export function ChatPage() {
         setRun((r) => r && { ...r, steps: r.steps.map((s) => (s.id === `ap-${e.approvalId}` ? { ...s, status: e.choice === "approved" ? "done" : "error", preview: s.preview.replace("waiting for you", e.choice) } : s)) });
         break;
       case "delegation.complete":
-        updateReply((m) => ({ ...m, delegation: { agent: e.agent, steps: e.steps, durationMs: e.durationMs, status: e.ok ? "done" : "failed" } }));
+        updateReply((m) => ({ ...m, delegation: { agent: e.agent, also: e.also, steps: e.steps, durationMs: e.durationMs, status: e.ok ? "done" : "failed" } }));
         break;
       case "message.delta":
         updateReply((m) => ({ ...m, status: "streaming", text: m.text + e.text }));
@@ -199,7 +199,7 @@ export function ChatPage() {
 
   const liveSteps = run?.steps.filter((s) => s.agent !== "argus" && s.tool !== "approval").length ?? 0;
   const lastAssistant = messages?.findLast((m) => m.role === "assistant");
-  const specialists = new Set(messages?.flatMap((m) => (m.role === "assistant" && m.delegation ? [m.delegation.agent] : [])));
+  const specialists = new Set(messages?.flatMap((m) => (m.role === "assistant" && m.delegation ? [m.delegation.agent, ...(m.delegation.also ?? [])] : [])));
   const requests = messages?.filter((m) => m.role === "user").length ?? 0;
   const trace = <TracePanel question={run?.question ?? null} steps={run?.steps ?? []} running={!!run?.running} />;
 

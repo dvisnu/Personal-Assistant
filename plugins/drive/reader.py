@@ -55,20 +55,6 @@ def build_query(words: str = "", kind: str = "", days: Optional[int] = None, fol
     return " and ".join(parts + ["trashed = false"])
 
 
-def describe(tool: str, args: dict) -> str:
-    """The first step in words, for the permission prompt. One line, limited length."""
-    def short(value) -> str:
-        return " ".join(str(value or "").split()).replace('"', "'")[:80]
-    if tool == "drive_read":
-        return "open one file" + (f" (\"{short(args['name'])}\")" if args.get("name") else "")
-    what = f"search for \"{short(args.get('words'))}\"" if args.get("words") else "list files"
-    if args.get("folder"):
-        what += f" in the Argus folders ({short(args['folder'])})"
-    if args.get("kind"):
-        what += f", {short(args['kind'])} files only"
-    return what + (f", changed in the last {short(args['days'])} days" if args.get("days") else "")
-
-
 def _item(f: dict) -> dict:
     mime = f.get("mimeType") or ""
     item = {"file_id": f.get("id"), "name": f.get("title"), "type": NAMES.get(mime, mime or "unknown"),

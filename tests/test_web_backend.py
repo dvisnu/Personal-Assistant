@@ -4,6 +4,7 @@ translation of Hermes run events. Run: .venv\\Scripts\\python -m unittest tests.
 from __future__ import annotations
 
 import asyncio
+import json
 import sys
 import tempfile
 import unittest
@@ -175,14 +176,33 @@ class TranslateTest(unittest.TestCase):
         self.assertEqual([e["type"] for e in asyncio.run(collect())], ["message.delta", "run.completed"])
 
 
+    def test_two_specialists_at_once(self):
+        """Argus asks knowledge and drive in one call: both are named, each step has its owner."""
+        call = {"id": "t1", "function": {"name": "delegate_task", "arguments": json.dumps({"tasks": [
+            {"profile": "knowledge", "goal": "g"}, {"profile": "drive", "goal": "g"}]})}}
+        result = {"results": [{"summary": "a", "status": "completed", "duration_seconds": 4}, {"summary": "b", "status": "completed", "duration_seconds": 9}]}
+        step = lambda tool: {"data": [{"tool_calls": [{"id": tool, "function": {"name": tool, "arguments": "{}"}}]}, {"role": "tool", "tool_call_id": tool, "content": "{}"}]}  # noqa: E731
+        answers = {"/api/sessions/c1/messages": {"data": [{"role": "assistant", "tool_calls": [call]}, {"role": "tool", "tool_call_id": "t1", "content": json.dumps(result)}]},
+                   "/api/sessions": {"data": [{"id": "old", "parent_session_id": "c1", "started_at": 1}, {"id": "k", "parent_session_id": "c1", "started_at": 5},
+                                              {"id": "d", "parent_session_id": "c1", "started_at": 6}, {"id": "x", "parent_session_id": "other", "started_at": 9}]},
+                   "/api/sessions/k/messages": step("kb_search"), "/api/sessions/d/messages": step("drive_search"),
+                   "/api/sessions/k": {"tool_call_count": 2}, "/api/sessions/d": {"tool_call_count": 3}}
+
+        async def fake(method, path, **kw):
+            return answers[path]
+        self.h._json = fake
+        asyncio.run(self.h._finish_delegation(self.run, "t1", {}))
+        done = self.run.events[-1]
+        self.assertEqual((done["type"], done["agent"], done["also"], done["steps"], done["durationMs"], done["ok"]),
+                         ("delegation.complete", "knowledge", ["drive"], 5, 9000, True))
+        self.assertEqual({e["step"]["tool"]: e["step"]["agent"] for e in self.run.events if e["type"] == "tool.started"},
+                         {"kb_search": "knowledge", "drive_search": "drive"})
+        answers["/api/sessions/c1/messages"]["data"].append({"role": "assistant", "content": "Both say so."})
+        self.assertEqual(asyncio.run(self.h.history("c1"))[-1]["delegation"], {"agent": "knowledge", "also": ["drive"], "steps": 0, "status": "done"})
+
+
 
 class DriveApprovalTest(unittest.TestCase):
-    def test_drive_permission_is_not_shown_as_a_delete(self):
-        shape = H._approval_shape({"request_id": "r1", "description": "look in your Google Drive for this request (search and "
-                                   "read only). First step: search for \"how to delete 'x'\""}, "drive")
-        self.assertEqual((shape["id"], shape["action"], shape["path"]), ("r1", "look in", "Google Drive"))
-        self.assertIn("First step", shape["detail"])
-
     def test_saving_to_drive_names_the_file(self):
         shape = H._approval_shape({"description": "create a new Google Doc in your Google Drive: 'Argus/News/Cars' (10 characters). "
                                    "It starts: replace 'x'"}, "drive")
@@ -195,8 +215,7 @@ class DriveApprovalTest(unittest.TestCase):
                 ("rename and move in your Google Drive: 'a' (PDF) to 'b' into the folder 'c'.", "rename and move", "a"),
                 ("copy in your Google Drive: 'a' (PDF). The copy: 'b'.", "copy", "a"),
                 ("edit in your Google Drive: 'a' (Google Doc). Replace the “delete” with “x”", "edit", "a"),
-                ("back up to your Google Drive: 'storage/travel' (2 KB).", "back up", "storage/travel"),
-                ("look in your Google Drive for this request (search and read only). First step: search for \"it's 'x'\"", "look in", "Google Drive")):
+                ("back up to your Google Drive: 'storage/travel' (2 KB).", "back up", "storage/travel")):
             shape = H._approval_shape({"description": text}, "drive")
             self.assertEqual((shape["action"], shape["path"]), (action, path), text)
 

@@ -16,6 +16,7 @@ import backup as B  # noqa: E402
 import changes as C  # noqa: E402
 import permission as P  # noqa: E402
 import reader as R  # noqa: E402
+import report as Q  # noqa: E402
 import writer as W  # noqa: E402
 
 
@@ -214,77 +215,56 @@ class Layout(DriveCase):
 
 
 class Permission(unittest.TestCase):
-    ARGS = {"words": "resume"}
+    A = {"file_id": "a"}
 
     def setUp(self):
         self.now = 0.0
         self.p = P.Permission(clock=lambda: self.now)
 
-    def ask(self, args=ARGS, session="s1", turn="t1"):
-        return self.p.before_call("drive_search", args, session, turn, "x")
+    def ask(self, args=A, session="s1", turn="t1", plan="plan"):
+        return self.p.before_change("drive_trash", args, session, turn, "m", plan)
 
-    def test_one_yes_covers_the_rest_of_the_request(self):
-        self.assertEqual(self.ask()["action"], "approve")
-        self.p.check_in("drive_search", self.ARGS, "s1")  # Hermes runs the tool = the user said yes
-        self.assertIsNone(self.p.before_call("drive_read", {"file_id": "a"}, "s1", "t1", "x"))
-        self.p.check_in("drive_read", {"file_id": "a"}, "s1")
+    def test_every_change_asks_and_returns_its_own_plan(self):
+        for name in ("a", "b"):
+            args = {"file_id": name}
+            self.assertEqual(self.ask(args, plan=name)["action"], "approve")
+            self.assertEqual(self.p.check_in("drive_trash", args, "s1"), name)  # Hermes runs the tool = the user said yes
 
-    def test_a_new_message_session_or_ten_minutes_asks_again(self):
-        self.ask()
-        self.p.check_in("drive_search", self.ARGS, "s1")
-        self.assertIsNotNone(self.ask(turn="t2"))
-        self.assertIsNotNone(self.ask(session="s2"))
-        self.now = P.GRANT_SECONDS + 1
-        self.assertEqual(self.ask()["action"], "approve")
-
-    def test_a_no_opens_nothing(self):
+    def test_a_no_ends_the_request(self):
         self.ask()  # denied: Hermes never runs the tool
-        for args in (self.ARGS, {"words": "other"}):
+        for args in (self.A, {"file_id": "b"}):
             self.assertEqual(self.ask(args)["action"], "block")
         with self.assertRaises(P.NoPermission):  # the blocked call left no ticket either
-            self.p.check_in("drive_search", {"words": "other"}, "s1")
+            self.p.check_in("drive_trash", {"file_id": "b"}, "s1")
         self.assertEqual(self.ask(turn="t2")["action"], "approve")  # a new message may ask again
 
-    def test_side_by_side_calls_show_one_card(self):
+    def test_side_by_side_changes_show_one_card(self):
         self.assertEqual(self.ask()["action"], "approve")
-        self.assertEqual(self.ask({"words": "cv"})["action"], "block")  # the first card is still open
-        self.p.check_in("drive_search", self.ARGS, "s1")  # yes
-        self.assertIsNone(self.ask({"words": "cv"}))
+        self.assertEqual(self.ask({"file_id": "b"})["action"], "block")  # the first card is still open
+        self.p.check_in("drive_trash", self.A, "s1")
+        self.assertEqual(self.ask({"file_id": "b"})["action"], "approve")
 
     def test_tool_refuses_if_the_hook_never_ran(self):
         with self.assertRaises(P.NoPermission):
-            self.p.check_in("drive_search", self.ARGS, "s1")
+            self.p.check_in("drive_trash", self.A, "s1")
 
-    def test_ticket_is_for_one_exact_call(self):
+    def test_ticket_is_for_one_exact_call_and_runs_out(self):
         self.ask()
-        for tool, args, session in (("drive_read", self.ARGS, "s1"), ("drive_search", {"words": "bank"}, "s1"), ("drive_search", self.ARGS, "s2")):
+        for tool, args, session in (("drive_move", self.A, "s1"), ("drive_trash", {"file_id": "b"}, "s1"), ("drive_trash", self.A, "s2")):
             with self.assertRaises(P.NoPermission):
                 self.p.check_in(tool, args, session)
-        self.p.check_in("drive_search", self.ARGS, "s1")
-        with self.assertRaises(P.NoPermission):
-            self.p.check_in("drive_search", self.ARGS, "s1")
-
-    def test_without_ids_every_call_asks(self):
-        for _ in range(2):
-            self.assertIsNotNone(self.ask(session="", turn=""))
-            self.p.check_in("drive_search", self.ARGS, "")
-
-    def test_every_change_asks_even_after_a_reading_yes(self):
+        self.p.check_in("drive_trash", self.A, "s1")
+        with self.assertRaises(P.NoPermission):  # used up
+            self.p.check_in("drive_trash", self.A, "s1")
         self.ask()
-        self.p.check_in("drive_search", self.ARGS, "s1")
-        for title in ("a", "b"):
-            self.assertEqual(self.p.before_change("drive_create", {"title": title}, "s1", "t1", "m")["action"], "approve")
-            self.p.check_in("drive_create", {"title": title}, "s1", change=True)
+        self.now = P.TICKET_SECONDS + 1
+        with self.assertRaises(P.NoPermission):
+            self.p.check_in("drive_trash", self.A, "s1")
 
-    def test_a_yes_to_a_change_does_not_open_reading(self):
-        self.p.before_change("drive_create", {"title": "a"}, "s1", "t1", "m")
-        self.p.check_in("drive_create", {"title": "a"}, "s1", change=True)
-        self.assertEqual(self.ask()["action"], "approve")
-
-    def test_a_no_to_a_change_ends_the_request(self):
-        self.p.before_change("drive_create", {"title": "a"}, "s1", "t1", "m")
-        self.assertEqual(self.p.before_change("drive_create", {"title": "a2"}, "s1", "t1", "m")["action"], "block")
-        self.assertEqual(self.ask()["action"], "block")
+    def test_without_ids_every_change_asks(self):
+        for _ in range(2):
+            self.assertEqual(self.ask(session="", turn="")["action"], "approve")
+            self.p.check_in("drive_trash", self.A, "")
 
     def test_always_can_never_stick(self):
         self.assertNotEqual(self.ask()["rule_key"], self.ask(turn="t2")["rule_key"])
@@ -337,12 +317,6 @@ class Reader(unittest.TestCase):
 
     def test_file_without_text_says_so(self):
         self.assertIn("no text", R.read(self.gws({"title": "scan"}), "id")["warning"])
-
-    def test_prompt_text_is_one_short_line(self):
-        text = R.describe("drive_search", {"words": "a\nb\" " + "z" * 500, "days": 7})
-        self.assertNotIn("\n", text)
-        self.assertLess(len(text), 160)
-
 
 class Writer(DriveCase):
     def setUp(self):
@@ -603,6 +577,80 @@ class Backup(DriveCase):
             self.plan()
 
 
+class Report(DriveCase):
+    NOW = Q.datetime(2026, 12, 23, tzinfo=Q.timezone.utc)
+
+    @staticmethod
+    def f(fid, title, size=0, mime="application/pdf", changed="2026-01-01T00:00:00Z", viewed=None):
+        return {"id": fid, "title": title, "fileSize": str(size), "mimeType": mime, "modifiedTime": changed, "viewedByMeTime": viewed}
+
+    def groups(self, *files):
+        return [(g["why"].split(":")[0], [r["file_id"] for r in g["files"]]) for g in Q.analyse(list(files), now=self.NOW)["duplicates"]["shown"]]
+
+    def test_duplicates(self):
+        f, doc = self.f, R.GOOGLE + "document"
+        self.assertEqual(self.groups(f("a", "Bill.pdf", 500), f("b", "bill (1).pdf", 500, changed="2026-02-01T00:00:00Z"), f("c", "Copy of Bill.pdf", 500)),
+                         [("same name and same size", ["b", "a", "c"])])  # newest first
+        self.assertEqual(self.groups(f("a", "x.pdf", 5_000_000), f("b", "y.pdf", 5_000_000)), [("different names but exactly the same size", ["a", "b"])])
+        self.assertEqual(self.groups(f("a", "Plan", 1, doc), f("b", "Copy of Plan", 1, doc)), [("same name", ["a", "b"])])  # never called identical
+        self.assertEqual(self.groups(f("a", "Bill.pdf", 500), f("b", "Bill - Copy.pdf", 600)), [("same name", ["a", "b"])])
+
+    def test_groups_are_counted_by_reason(self):
+        f = self.f
+        out = Q.analyse([f("a", "x.pdf", 5), f("b", "x.pdf", 5), f("c", "y.pdf", 5), f("d", "y.pdf", 6), f("e", "z.pdf", 7), f("g", "z.pdf", 8)], now=self.NOW)
+        self.assertEqual(sorted(out["duplicates"]["groups_by_reason"].values()), [1, 2])
+
+    def test_not_duplicates(self):
+        f = self.f
+        self.assertEqual(self.groups(f("a", "1.jpg", 250_000, "image/jpeg"), f("b", "2.jpg", 250_000, "image/jpeg")), [])  # photos share a size by chance
+        self.assertEqual(self.groups(f("a", "Plan", 0, R.GOOGLE + "document"), f("b", "Plan", 0, R.GOOGLE + "spreadsheet")), [])
+        self.assertEqual(self.groups(f("a", "2024 (2).pdf", 50_000), f("b", "2025 (2).pdf", 60_000)), [])
+
+    def test_old_means_neither_changed_nor_opened(self):
+        f, old = self.f, "2020-01-01T00:00:00Z"
+        out = Q.analyse([f("a", "a", changed=old), f("b", "b", changed=old, viewed="2026-05-01T00:00:00.123Z"), f("c", "c"), f("d", "d", changed=None)], now=self.NOW)
+        self.assertEqual([r["file_id"] for r in out["not_changed_or_opened_for_2_years"]["shown"]], ["a"])
+
+    def test_large_sizes_and_cut(self):
+        out = Q.analyse([self.f(str(i), f"v{i}.mp4", 30_000_000 + i, "video/mp4") for i in range(20)] + [self.f("doc", "D", 99_000_000, R.GOOGLE + "document")], now=self.NOW)
+        large = out["larger_than_25_MB"]
+        self.assertEqual((large["count"], len(large["shown"]), large["shown"][0]["file_id"]), (20, Q.SHOWN, "19"))
+        self.assertEqual(out["total_size"], "600.0 MB")
+
+    def test_a_worst_case_report_stays_short(self):
+        """The model has to retype it: 18,000 characters took the free model 9 minutes."""
+        files = [{**self.f(f"{i:033d}", f"{'A long file name ' * 3}{i // 9}.mp4", 30_000_000 + i // 9, "video/mp4", changed="2019-01-01T00:00:00Z"),
+                  "viewUrl": "https://drive.google.com/file/d/" + "x" * 50} for i in range(900)]
+        out = Q.analyse(files, now=self.NOW)
+        self.assertLess(len(json.dumps(out)), 9_000)
+        self.assertEqual((out["duplicates"]["count"], out["duplicates"]["shown"][0]["count"], len(out["duplicates"]["shown"][0]["files"])), (100, 9, 3))
+
+    def test_scan_follows_pages_and_says_when_it_stopped(self):
+        pages = [{"files": [self.f("a", "a"), self.f("b", "b")], "nextPageToken": "2"}, {"files": [self.f("b", "b"), self.f("c", "c")]}]
+        sent, seen = [], C.Seen()
+        gws = G.Gws("gwscli", run=lambda c, **kw: sent.append(c) or subprocess.CompletedProcess(c, 0, json.dumps(pages[len(sent) - 1]), ""))
+        out = Q.run(gws, seen=seen)
+        self.assertEqual((out["files_checked"], "warning" in out), (3, False))
+        self.assertTrue(all(any("owner = 'me'" in part for part in c) and "--excludeContentSnippets" in c for c in sent))
+        with self.assertRaises(ValueError):
+            seen.get("c")  # not in the report
+
+    def test_huge_drive_is_read_from_both_ends_and_says_so(self):
+        old, new = self.f("old", "old", changed="2019-01-01T00:00:00Z"), self.f("new", "new")
+        def run(c, **kw):
+            files = [new] if any("modifiedTime desc" in part for part in c) else [old]
+            return subprocess.CompletedProcess(c, 0, json.dumps({"files": files, "nextPageToken": "more"}), "")
+        from unittest import mock
+        seen = C.Seen()
+        with mock.patch.object(Q, "MAX_FILES", 1):
+            out = Q.run(G.Gws("gwscli", run=run), seen=seen)
+        self.assertEqual((out["files_checked"], out["not_changed_or_opened_for_2_years"]["count"]), (2, 1))
+        self.assertIn("middle is missing", out["warning"])
+        self.assertEqual(seen.get("old")["title"], "old")  # "delete the first one" works afterwards
+        ticks = iter([0, 1000, 0, 1000])
+        self.assertFalse(Q.scan(G.Gws("gwscli", run=run), clock=lambda: next(ticks))[1])  # time is up
+
+
 class Plugin(unittest.TestCase):
     """The whole plugin with a stand-in Hermes: hook and tools as Hermes calls them."""
 
@@ -621,27 +669,73 @@ class Plugin(unittest.TestCase):
             def register_hook(self, name, fn): case.hook = fn
         module.register(Ctx())
 
-    def test_asks_then_runs_then_does_not_ask_again(self):
-        ids = {"session_id": "s", "turn_id": "t", "task_id": "k"}
-        self.assertEqual(self.hook("drive_search", {"words": "cv"}, **ids)["action"], "approve")
-        self.assertEqual(json.loads(self.tools["drive_search"]({"words": "cv"}, session_id="s", task_id="k"))["count"], 0)
-        self.assertIsNone(self.hook("drive_read", {"file_id": "a"}, **ids))
+    def test_reading_never_asks(self):
+        for name, args in (("drive_search", {"words": "cv"}), ("drive_read", {"file_id": "a"}), ("drive_report", {})):
+            self.assertIsNone(self.hook(name, args, session_id="s", turn_id="t"))
+            self.assertNotIn("error", json.loads(self.tools[name](args, session_id="s")), name)
 
-    def test_never_reaches_google_without_the_hook(self):
-        for name, args in (("drive_search", {"words": "cv"}), ("drive_read", {"file_id": "a"})):
-            self.assertIn("permission", json.loads(self.tools[name](args, session_id="s"))["error"])
-        self.assertEqual(self.reached, [])
+    def search(self, session="s", turn="t", **args):
+        self.assertIsNone(self.hook("drive_search", args, session_id=session, turn_id=turn))
+        return json.loads(self.tools["drive_search"](args, session_id=session))
+
+    def test_search_limit_is_kept_by_code(self):
+        for i in range(6):
+            self.assertNotIn("search_limit_reached", self.search(words=f"w{i}"))
+        out = self.search(words="one more")
+        self.assertIn("NOT run", out["search_limit_reached"])
+        self.assertNotIn("error", out)  # an error or a block would be reported as "you said no"
+        self.assertEqual(len(self.reached), 6)
+        self.assertNotIn("error", json.loads(self.tools["drive_read"]({"file_id": "a"}, session_id="s")))  # reading still works
+        self.assertNotIn("search_limit_reached", self.search(session="other", words="x"))
+        self.assertNotIn("search_limit_reached", self.search(turn="t2", words="x"))  # a new message starts again
+
+    def test_a_search_in_one_place_says_so(self):
+        """Live test: the model took folder 'all' for the whole Drive and reported 'not found in your Drive'."""
+        self.start("A")
+        with tempfile.TemporaryDirectory() as temp:
+            ids_file = Path(temp) / "folders.json"
+            L.save_ids(ids_file, {L.ROOT: "root", "documents": "docs"})
+            sys.modules["drive_whole"]._ids_file = lambda: ids_file
+            self.assertIn("the Argus folders, NOT the rest", self.search(words="car", folder="argus")["searched_only"])
+            self.assertIn("one folder, NOT the rest", self.search(words="car", folder="documents")["searched_only"])
+            self.assertIn("one folder, NOT the rest", self.search(words="car", folder_id="x")["searched_only"])
+            self.assertNotIn("searched_only", self.search(words="car"))
+            self.assertIn("unknown Argus folder", self.search(words="car", folder="all")["error"])
+
+    def test_next_pages_do_not_use_up_searches(self):
+        for _ in range(20):
+            self.assertNotIn("search_limit_reached", self.search(page="p"))
+        self.assertIn("search_limit_reached", self.search(page="p"))
+        self.assertNotIn("search_limit_reached", self.search(words="x"))
+
+    def test_a_refused_search_does_not_count(self):
+        for _ in range(9):
+            self.assertIn("error", self.search(kind="exe"))
+        self.assertNotIn("search_limit_reached", self.search(words="x"))
+
+    def test_no_change_reaches_google_without_the_hook(self):
+        drive, (a,) = self.start("A")
+        drive.calls.clear()
+        args = {"drive_create": {"title": "T", "content": "c"}, "drive_backup": {}, "drive_trash": {}, "drive_move": {"new_name": "x"}, "drive_copy": {},
+                "drive_edit_doc": {"append": "x"}, "drive_edit_sheet": {"rows": [["x"]]}}
+        self.assertEqual(set(args), self.hook.__globals__["WRITES"])
+        self.config["storage"] = str(REPO / "plugins")
+        drive.files[a]["mimeType"] = R.GOOGLE + "spreadsheet"
+        for name, extra in args.items():
+            if name == "drive_edit_sheet":  # needs a Sheet
+                self.hook.__closure__[[c for c in self.hook.__code__.co_freevars].index("seen")].cell_contents.add(drive.files[a])
+            self.assertIn("permission", json.loads(self.tools[name]({"file_id": a, **extra}, session_id="s"))["error"], name)
+        self.assertEqual(drive.calls, [])
 
     def test_a_call_that_would_fail_is_not_asked_about(self):
-        for name, args in (("drive_create", {"title": "x"}), ("drive_read", {}), ("drive_search", {"kind": "exe"})):
+        for name, args in (("drive_create", {"title": "x"}), ("drive_read", {}), ("drive_search", {"kind": "exe"}), ("drive_report", {"years": 99})):
             self.assertIsNone(self.hook(name, args, session_id="s", turn_id="t"))
             self.assertNotIn("permission", json.loads(self.tools[name](args, session_id="s"))["error"])
         self.assertEqual(self.reached, [])
 
     def test_create_always_asks_and_needs_its_ticket(self):
         ids, args = {"session_id": "s", "turn_id": "t"}, {"title": "T", "content": "c"}
-        self.hook("drive_search", {}, **ids)
-        self.tools["drive_search"]({}, session_id="s")  # reading was allowed
+        self.tools["drive_search"]({}, session_id="s")
         self.assertIn("permission", json.loads(self.tools["drive_create"](args, session_id="s"))["error"])
         self.assertEqual(self.reached, ["search_files"])
         self.assertIn("Argus/Documents/T", self.hook("drive_create", args, **ids)["message"])
@@ -655,16 +749,14 @@ class Plugin(unittest.TestCase):
             with mock.patch.dict(sys.modules, {"hermes_constants": fake}):
                 self.assertEqual(ids_file().as_posix(), "C:/h/hermes/plugin-data/drive/folders.json")
 
-    def test_a_yes_to_a_save_does_not_open_reading_or_the_next_save(self):
+    def test_a_yes_to_a_save_does_not_open_the_next_save(self):
         ids, args = {"session_id": "s", "turn_id": "t"}, {"title": "T", "content": "c"}
         self.hook("drive_create", args, **ids)
         self.tools["drive_create"](args, session_id="s")
-        self.assertEqual(self.hook("drive_search", {}, **ids)["action"], "approve")
-        self.tools["drive_search"]({}, session_id="s")
         self.assertEqual(self.hook("drive_create", {**args, "title": "T2"}, **ids)["action"], "approve")
 
     def start(self, *files):
-        """A stand-in Drive with these files in Argus/Documents; the reading yes is given."""
+        """A stand-in Drive with these files in Argus/Documents, found by a search."""
         drive = FakeDrive()
         folder = drive.add("Documents", "documents")
         for title in files:
@@ -677,7 +769,6 @@ class Plugin(unittest.TestCase):
         module._ids_file = lambda: ids_file
         found = json.dumps({"files": [f for f in drive.files.values() if f["title"] in files]})
         module.Gws = lambda: G.Gws("gwscli", run=lambda c, **kw: subprocess.CompletedProcess(c, 0, found, "") if c[2] == "search_files" else drive(c, **kw))
-        self.hook("drive_search", {}, session_id="s", turn_id="t")
         self.tools["drive_search"]({}, session_id="s")
         return drive, [i for i, f in drive.files.items() if f["title"] in files]
 
@@ -704,7 +795,7 @@ class Plugin(unittest.TestCase):
     def test_every_changing_tool_asks_every_time(self):
         self.start("A")
         writes = self.hook.__globals__["WRITES"]
-        self.assertEqual(set(self.tools) - writes, {"drive_search", "drive_read"})
+        self.assertEqual(set(self.tools) - writes, {"drive_search", "drive_read", "drive_report"})
 
     def test_argus_must_delegate_and_nobody_is_asked(self):
         self.config["delegate_to"] = "drive"

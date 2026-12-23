@@ -2,7 +2,7 @@
 
 Every change works in three steps:
   plan_*     before the user is asked, WITHOUT contacting Google. The file's name comes from `Seen`
-             (what Google itself told us in a search the user allowed), never from the model.
+             (what Google itself told us in a search), never from the model.
   describe   the permission prompt, written from the plan.
   run        after the yes, with that same plan. First looks the file up again: renamed, moved or
              trashed in the meantime -> nothing happens.
@@ -35,7 +35,7 @@ HISTORY = "Undo: open the file, then File > Version history."
 class Seen:
     """Files Google told us about, by id. A change needs its file in here."""
 
-    def __init__(self, limit: int = 2000):
+    def __init__(self, limit: int = 5000):
         self.limit, self.items, self.lock = limit, OrderedDict(), threading.Lock()
 
     def add(self, item: dict) -> None:

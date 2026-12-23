@@ -43,11 +43,12 @@ export function UserBubble({ m }: { m: UserMessage }) {
 }
 
 function DelegationChip({ d, liveSteps }: { d: Delegation; liveSteps: number }) {
+  const who = [d.agent, ...(d.also ?? [])].join(" + ");
   const label =
-    d.status === "running" ? `asking ${d.agent}${liveSteps ? ` · step ${liveSteps}` : ""}`
-    : d.status === "waiting" ? `${d.agent} · waiting for you`
-    : d.status === "failed" ? `asked ${d.agent} · not done`
-    : `asked ${d.agent}${d.steps ? ` · ${d.steps} step${d.steps === 1 ? "" : "s"}` : ""}${d.durationMs ? ` · ${formatDuration(d.durationMs)}` : ""}`;
+    d.status === "running" ? `asking ${who}${liveSteps ? ` · step ${liveSteps}` : ""}`
+    : d.status === "waiting" ? `${who} · waiting for you`
+    : d.status === "failed" ? `asked ${who} · not done`
+    : `asked ${who}${d.steps ? ` · ${d.steps} step${d.steps === 1 ? "" : "s"}` : ""}${d.durationMs ? ` · ${formatDuration(d.durationMs)}` : ""}`;
   return <AgentBadge agent={d.agent} live={d.status === "running" || d.status === "waiting"}>{label}</AgentBadge>;
 }
 

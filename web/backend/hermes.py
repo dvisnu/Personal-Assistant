@@ -47,7 +47,8 @@ class Run:
     open_steps: dict[str, str] = field(default_factory=dict)  # hermes tool_call_id -> our step id
     approvals: dict[str, dict] = field(default_factory=dict)   # our approval id -> hermes event
     watch: Optional[asyncio.Task] = None   # polls the specialist's child session while it works
-    child: Optional[str] = None
+    team: list[str] = field(default_factory=list)      # every specialist of the current delegate_task
+    children: list[str] = field(default_factory=list)  # their session ids
     child_seen: set = field(default_factory=set)
     child_steps: dict[str, str] = field(default_factory=dict)  # child tool_call_id -> our step id
     summaries: list[str] = field(default_factory=list)        # specialists' own final answers
@@ -65,6 +66,25 @@ def _profile_from(preview: str) -> Optional[str]:
         if re.search(rf"\b{name}\b", preview or ""):
             return name
     return None
+
+
+def _profiles(arguments) -> list[str]:
+    """Every specialist named in a delegate_task call, in order ("ask everything" names two)."""
+    try:
+        args = json.loads(arguments) if isinstance(arguments, str) else arguments or {}
+        tasks = args.get("tasks") or [args]
+        names = [t.get("profile") for t in tasks if isinstance(t, dict)]
+    except (ValueError, AttributeError):
+        names = [_profile_from(str(arguments))]
+    return list(dict.fromkeys(n for n in names if n))
+
+
+# Two specialists at work: whose step is this? Their tools have different prefixes.
+_TOOL_OWNER = {"kb_": "knowledge", "fs_": "files", "drive_": "drive", "news_": "news", "weather_": "weather"}
+
+
+def _owner(tool: str, default: str) -> str:
+    return next((agent for prefix, agent in _TOOL_OWNER.items() if tool.startswith(prefix)), default)
 
 
 def split_report(text: str) -> tuple[str, Optional[dict]]:
@@ -103,13 +123,13 @@ def citations(text: str) -> list[dict]:
 def _approval_shape(ev: dict, agent: str) -> dict:
     desc = str(ev.get("description") or ev.get("command") or "")
     # By how the text STARTS (plugins/drive writes it): a file name can contain anything.
-    drive = re.match(r"(look|create|move to the trash|rename and move|rename|move|copy|edit|back up)\b[^':]*your Google Drive(?:: '([^']+)')?", desc, re.I)
+    drive = re.match(r"(create|move to the trash|rename and move|rename|move|copy|edit|back up)\b[^':]*your Google Drive(?:: '([^']+)')?", desc, re.I)
     if drive:
         verb = drive.group(1).lower()
-        action = {"look": "look in", "move to the trash": "delete"}.get(verb, verb)
+        action = "delete" if verb == "move to the trash" else verb
         return {
             "id": str(ev.get("request_id") or ev.get("prompt_id") or ev.get("approval_id") or uuid.uuid4().hex[:12]),
-            "agent": agent, "action": action, "path": drive.group(2) or "Google Drive", "detail": desc[:1].upper() + desc[1:],
+            "agent": "drive", "action": action, "path": drive.group(2) or "Google Drive", "detail": desc[:1].upper() + desc[1:],
         }
     action = "overwrite" if re.search(r"replace|overwrite", desc, re.I) else "delete"
     path_m = re.search(r"'([^']+)'", desc)
@@ -195,6 +215,7 @@ class Hermes:
         items = data.get("messages", data.get("data", [])) if isinstance(data, dict) else data
         out: list[dict] = []
         pending_agent: Optional[str] = None
+        pending_also: list[str] = []
         for i, m in enumerate(items or []):
             role = m.get("role")
             content = m.get("content")
@@ -207,12 +228,16 @@ class Hermes:
             mid = str(m.get("id") or i)
             if role == "user" and content:
                 out.append({"id": f"u{mid}", "role": "user", "text": content, "at": at})
-                pending_agent = None
+                pending_agent, pending_also = None, []
             elif role == "assistant":
                 for call in m.get("tool_calls") or []:
                     fn = (call.get("function") or {}) if isinstance(call, dict) else {}
                     if fn.get("name") == "delegate_task":
-                        pending_agent = _profile_from(str(fn.get("arguments") or "")) or pending_agent
+                        for name in _profiles(fn.get("arguments")):
+                            if pending_agent is None:
+                                pending_agent = name
+                            elif name != pending_agent and name not in pending_also:
+                                pending_also.append(name)
                 if content:
                     msg: dict[str, Any] = {"id": f"a{mid}", "role": "assistant", "status": "done", "at": at}
                     text, report = split_report(content) if pending_agent == "files" else (content, None)
@@ -223,7 +248,7 @@ class Hermes:
                     if cites:
                         msg["citations"] = cites
                     if pending_agent:
-                        msg["delegation"] = {"agent": pending_agent, "steps": 0, "status": "done"}
+                        msg["delegation"] = {"agent": pending_agent, "also": pending_also, "steps": 0, "status": "done"}
                     out.append(msg)
         return out
 
@@ -324,7 +349,7 @@ class Hermes:
             await self._finish_delegation(run, str(ev.get("tool_call_id") or ""), ev)
         self._translate(run, ev)
         if name == "tool.started" and ev.get("tool") == "delegate_task" and self.watch_children:
-            run.child, run.child_seen, run.child_steps = None, set(), {}
+            run.team, run.children, run.child_seen, run.child_steps = [], [], set(), {}
             run.watch = asyncio.create_task(self._watch_delegation(run, str(ev.get("tool_call_id") or ""), time.time()))
 
     async def _parent_call(self, run: Run, call_id: str) -> tuple[Optional[dict], Optional[dict]]:
@@ -346,14 +371,17 @@ class Hermes:
         return args, result
 
     async def _poll_child(self, run: Run, since: float) -> None:
-        if run.child is None:
+        if len(run.children) < max(1, len(run.team)):
             data = await self._json("GET", "/api/sessions", params={"limit": 20, "include_children": "true"})
             kids = [x for x in data.get("data", []) if x.get("parent_session_id") == run.chat_id
                     and (x.get("started_at") or 0) >= since - 2]
-            if not kids:
-                return
-            run.child = sorted(kids, key=lambda x: x.get("started_at") or 0)[-1]["id"]
-        data = await self._json("GET", f"/api/sessions/{run.child}/messages")
+            newest = sorted(kids, key=lambda x: x.get("started_at") or 0)[-max(1, len(run.team)):]
+            run.children += [k["id"] for k in newest if k["id"] not in run.children]
+        for child in list(run.children):
+            await self._poll_steps(run, child)
+
+    async def _poll_steps(self, run: Run, child: str) -> None:
+        data = await self._json("GET", f"/api/sessions/{child}/messages")
         agent = run.agent or "argus"
         for m in data.get("data", []):
             for call in m.get("tool_calls") or []:
@@ -370,7 +398,7 @@ class Hermes:
                         preview = " ".join(str(v) for v in a.values() if isinstance(v, (str, int)))
                     except Exception:
                         pass
-                    run.emit({"type": "tool.started", "step": {"id": step_id, "agent": agent, "tool": fn.get("name") or "tool",
+                    run.emit({"type": "tool.started", "step": {"id": step_id, "agent": _owner(fn.get("name") or "", agent), "tool": fn.get("name") or "tool",
                                                                  "preview": str(preview)[:160], "status": "running"}})
             if m.get("role") == "tool" and m.get("tool_call_id") in run.child_steps:
                 step_id = run.child_steps.pop(m["tool_call_id"])
@@ -381,13 +409,13 @@ class Hermes:
     async def _watch_delegation(self, run: Run, call_id: str, since: float) -> None:
         try:
             while True:
-                if run.agent is None:
+                if not run.team:
                     args, _ = await self._parent_call(run, call_id)
-                    tasks = (args or {}).get("tasks") or ([args] if args else [])
-                    profile = next((t.get("profile") for t in tasks if isinstance(t, dict) and t.get("profile")), None)
-                    if profile:
-                        run.agent = run.delegated = profile
-                        run.emit({"type": "delegation.start", "agent": profile, "goal": str(tasks[0].get("goal") or "")[:300]})
+                    run.team = _profiles(args)
+                    if run.team and (run.agent is None or len(run.team) > 1):
+                        run.agent = run.delegated = run.team[0]
+                        goal = ((args.get("tasks") or [args])[0]).get("goal")
+                        run.emit({"type": "delegation.start", "agent": run.agent, "also": run.team[1:], "goal": str(goal or "")[:300]})
                 await self._poll_child(run, since)
                 await asyncio.sleep(0.8)
         except asyncio.CancelledError:
@@ -398,26 +426,26 @@ class Hermes:
     async def _finish_delegation(self, run: Run, call_id: str, ev: dict) -> None:
         """delegate_task returned: last look at the child, then one delegation.complete."""
         try:
-            await self._poll_child(run, 0)
             args, result = await self._parent_call(run, call_id)
-            if run.agent is None and args:
-                tasks = args.get("tasks") or [args]
-                run.agent = run.delegated = next((t.get("profile") for t in tasks if isinstance(t, dict) and t.get("profile")), None)
+            run.team = run.team or _profiles(args)
+            await self._poll_child(run, 0)
+            if run.agent is None and run.team:
+                run.agent = run.delegated = run.team[0]
                 if run.agent:
                     run.emit({"type": "delegation.start", "agent": run.agent, "goal": ""})
             results = (result or {}).get("results") or []
             run.summaries += [str(r.get("summary") or "") for r in results]
             steps = 0
-            if run.child:
-                meta = await self._json("GET", f"/api/sessions/{run.child}")
-                steps = int((meta.get("session") or meta).get("tool_call_count") or 0)
+            for child in run.children:
+                meta = await self._json("GET", f"/api/sessions/{child}")
+                steps += int((meta.get("session") or meta).get("tool_call_count") or 0)
             ok = all(r.get("status") in (None, "completed") for r in results) and not ev.get("error")
-            dur = sum(float(r.get("duration_seconds") or 0) for r in results) or float(ev.get("duration") or 0)
+            dur = max((float(r.get("duration_seconds") or 0) for r in results), default=0) or float(ev.get("duration") or 0)
             for step_id in run.child_steps.values():
                 run.emit({"type": "tool.completed", "stepId": step_id, "status": "done", "durationMs": 0})
             run.child_steps = {}
             if run.agent:
-                run.emit({"type": "delegation.complete", "agent": run.agent, "steps": steps,
+                run.emit({"type": "delegation.complete", "agent": run.agent, "also": run.team[1:], "steps": steps,
                           "durationMs": int(dur * 1000), "ok": ok})
                 run.agent = None
         except Exception:
@@ -447,7 +475,7 @@ class Hermes:
                           "durationMs": int(float(ev.get("duration") or 0) * 1000)})
         elif name == "subagent.start":
             agent = _profile_from(json.dumps(ev)) or run.agent
-            if agent and agent != run.delegated:
+            if agent and agent != run.delegated and agent not in run.team:
                 run.agent = run.delegated = agent
                 run.emit({"type": "delegation.start", "agent": agent, "goal": str(ev.get("goal") or ev.get("preview") or "")[:300]})
         elif name == "subagent.complete":
