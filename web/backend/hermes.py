@@ -23,7 +23,7 @@ import httpx
 
 from .config import HERMES_URL, secret
 
-SPECIALISTS = ("research", "knowledge", "files", "news", "weather", "drive")
+SPECIALISTS = ("research", "knowledge", "files", "news", "weather", "drive", "calendar")
 CITATION = re.compile(r"((?:[\w.-]+/)*[\w.-]+\.(?:md|txt|docx|pdf)):(\d+)(?:-\d+)?")
 KEEP_RUNS = 50  # finished runs kept in memory, for pages that reload
 REPORT_LINE = re.compile(r"^\s*(?:[-*]\s*)?(Done|Not done|Undo)\s*:\s*(.+)$", re.I)
@@ -82,7 +82,7 @@ def _profiles(arguments) -> list[str]:
 
 
 # Two specialists at work: whose step is this? Their tools have different prefixes.
-_TOOL_OWNER = {"kb_": "knowledge", "fs_": "files", "drive_": "drive", "news_": "news", "weather_": "weather"}
+_TOOL_OWNER = {"kb_": "knowledge", "fs_": "files", "drive_": "drive", "calendar_": "calendar", "news_": "news", "weather_": "weather"}
 
 
 def _owner(tool: str, default: str) -> str:
@@ -146,8 +146,26 @@ def _run_shape(ev: dict, agent: str, desc: str) -> dict:
     }
 
 
+# How plugins/google-calendar/changes.py starts its cards, and its line about who gets an email.
+CALENDAR = re.compile(r"(add|change|delete|answer (?:YES|NO|MAYBE)) (?:to|in|from) your Google Calendar: '([^']+)'")
+EMAILS = re.compile(r"^Google will email .+$", re.M)
+
+
+def _calendar_shape(ev: dict, desc: str, m: re.Match) -> dict:
+    mail = EMAILS.search(desc)
+    detail = EMAILS.sub("", desc[m.end():]).strip()
+    return {
+        "id": str(ev.get("request_id") or ev.get("prompt_id") or ev.get("approval_id") or uuid.uuid4().hex[:12]),
+        "agent": "calendar", "action": m.group(1), "path": m.group(2), "detail": re.sub(r"\n{2,}", "\n", detail),
+        **({"warning": mail.group(0)} if mail else {}),
+    }
+
+
 def _approval_shape(ev: dict, agent: str) -> dict:
     desc = str(ev.get("description") or ev.get("command") or "")
+    calendar = CALENDAR.match(desc)
+    if calendar:
+        return _calendar_shape(ev, desc, calendar)
     # By how the text STARTS (plugins/drive writes it): a file name can contain anything.
     drive = re.match(r"(create|move to the trash|restore from the trash|rename and move|rename|move|copy|edit|back up)\b[^':]*your Google Drive(?:: '([^']+)')?", desc, re.I)
     if drive:

@@ -1,6 +1,6 @@
 import { Fragment, memo, type ReactNode } from "react";
 import { Link } from "react-router";
-import { AlertTriangle, Check, RotateCcw, ShieldAlert, X } from "lucide-react";
+import { AlertTriangle, Check, Mail, RotateCcw, ShieldAlert, X } from "lucide-react";
 import type { AgentId, Approval, AssistantMessage, Delegation, UserMessage } from "../api/types";
 import { AgentBadge, Button, Spinner } from "../components/ui";
 import { cn, formatDuration } from "../lib/format";
@@ -13,6 +13,7 @@ const WORKING: Record<AgentId, string> = {
   news: "News is reading the headlines…",
   weather: "Weather is checking the forecast…",
   drive: "Drive is looking in your Google Drive…",
+  calendar: "Calendar is looking at your calendar…",
 };
 
 /** Tiny formatter: **bold**, `code`, paragraphs. Model text is never rendered as HTML. */
@@ -22,10 +23,10 @@ export function RichText({ text }: { text: string }) {
     <>
       {paras.map((p, i) => (
         <p key={i} className="whitespace-pre-wrap [overflow-wrap:anywhere] [&+p]:mt-2.5">
-          {p.split(/(\*\*[^*]+\*\*|`[^`]+`|https:\/\/(?:docs|drive)\.google\.com\/[^\s)>\]]+)/g).map((part, j) =>
+          {p.split(/(\*\*[^*]+\*\*|`[^`]+`|https:\/\/(?:(?:docs|drive|calendar|meet)\.google\.com|www\.google\.com\/calendar)\/[^\s)>\]]+)/g).map((part, j) =>
             part.startsWith("**") && part.endsWith("**") ? <b key={j} className="font-semibold">{part.slice(2, -2)}</b>
             : part.startsWith("`") && part.endsWith("`") ? <code key={j} className="rounded bg-[#f1f2f5] px-1 font-mono text-[12.5px]">{part.slice(1, -1)}</code>
-            : /^https:\/\/(docs|drive)\.google\.com\//.test(part) ? <a key={j} href={part} target="_blank" rel="noreferrer" className="break-all text-accent hover:underline">{part}</a>
+            : /^https:\/\/((docs|drive|calendar|meet)\.google\.com|www\.google\.com\/calendar)\//.test(part) ? <a key={j} href={part} target="_blank" rel="noreferrer" className="break-all text-accent hover:underline">{part}</a>
             : <Fragment key={j}>{part}</Fragment>,
           )}
         </p>
@@ -152,7 +153,12 @@ function ApprovalCard({ approval, onDecide }: { approval: Approval; onDecide: (a
       {approval.code && (
         <pre tabIndex={0} aria-label="What would run" className="max-h-72 overflow-auto whitespace-pre-wrap rounded-lg border border-line bg-surface p-3 font-mono text-[12.5px] [overflow-wrap:anywhere]">{approval.code}</pre>
       )}
-      <div className="text-[13px] text-muted [overflow-wrap:anywhere]">{approval.detail}</div>
+      <div className="whitespace-pre-line text-[13px] text-muted [overflow-wrap:anywhere]">{approval.detail}</div>
+      {approval.warning && (
+        <div className="flex gap-2 rounded-lg border border-warn-line bg-surface px-3 py-2 text-[13px] font-medium [overflow-wrap:anywhere]">
+          <Mail size={16} className="mt-0.5 shrink-0 text-files" aria-hidden /><span className="min-w-0">{approval.warning}</span>
+        </div>
+      )}
       {pending && (
         <div className="flex flex-wrap gap-2">
           <Button variant="dark" disabled={busy} onClick={() => onDecide(approval.id, "approved")}>{busy ? <Spinner className="h-3.5 w-3.5" /> : null}Approve</Button>

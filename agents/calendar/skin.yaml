@@ -1,0 +1,8 @@
+# CLI look for the calendar agent (shown when chatting with it directly: hermes -p calendar).
+name: calendar
+description: Google Calendar specialist
+
+branding:
+  agent_name: "Calendar"
+  welcome: "Calendar agent ready. Ask about your days, or tell me what to add. I ask before I change anything."
+  response_label: " ◇ Calendar "

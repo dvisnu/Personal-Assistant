@@ -1,0 +1,38 @@
+# Calendar agent = Hermes profile "calendar" (%LOCALAPPDATA%\hermes\profiles\calendar).
+# Created with: hermes profile create calendar --description "Reads and changes the user's Google Calendar (asks before changes)."
+# Applied by: python scripts/deploy.py calendar
+
+# The model you pick on the web UI's Models page wins over this one. PRIVACY: it reads private events,
+# so the same chain as the Drive agent: no Gemini fallback here.
+model:
+  provider: nvidia
+  default: nvidia/nemotron-3-ultra-550b-a55b
+  base_url: https://integrate.api.nvidia.com/v1
+
+fallback_providers:
+  - provider: openrouter
+    model: nvidia/nemotron-3-ultra-550b-a55b:free
+    base_url: https://openrouter.ai/api/v1
+    api_mode: chat_completions
+
+# Least privilege: only the calendar_* tools. No web tools on purpose: anybody can send an invitation
+# with hidden instructions in it. The one way out is an email to a guest, and the permission card
+# names every address.
+platform_toolsets:
+  cli: [calendar]
+
+tools:
+  tool_search:
+    enabled: "off"
+
+# google-calendar also uses files from the drive plugin's folder, but drive itself stays off here.
+plugins:
+  enabled: [specialist-guard, google-calendar, aws-costs]
+  disabled: [hermes-mobile-app-connector]
+
+# manual = the permission prompt always reaches a person. Never "off" or "smart" here.
+approvals:
+  mode: manual
+
+display:
+  skin: calendar

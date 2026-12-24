@@ -277,6 +277,19 @@ class DriveApprovalTest(unittest.TestCase):
         shape = H._approval_shape({"description": "move file 'look in your Google Drive.md' to the trash"}, "files")
         self.assertEqual((shape["action"], shape["path"]), ("delete", "look in your Google Drive.md"))
 
+    def test_calendar_cards(self):
+        """The texts are what plugins/google-calendar writes (tests/test_calendar.py checks that side)."""
+        covers = "\nApproving covers every change this request needs."
+        add = H._approval_shape({"description": "add to your Google Calendar: 'Lunch: Ann'\nFri 8 Jan 2027, 12:00-13:00.\nGoogle will email 1 person: ann@example.com." + covers}, "calendar")
+        self.assertEqual((add["agent"], add["action"], add["path"], add["warning"]), ("calendar", "add", "Lunch: Ann", "Google will email 1 person: ann@example.com."))
+        self.assertEqual(add["detail"], "Fri 8 Jan 2027, 12:00-13:00.\nApproving covers every change this request needs.")
+        for text, action in (("change in your Google Calendar: 'Gym'\nNow: x.", "change"), ("delete from your Google Calendar: '3 events'\n1. a", "delete"),
+                             ("answer NO in your Google Calendar: 'Review'\nMessage: x", "answer NO")):
+            shape = H._approval_shape({"description": text}, "argus")
+            self.assertEqual((shape["agent"], shape["action"]), ("calendar", action))
+            self.assertNotIn("warning", shape)
+        self.assertEqual(H._approval_shape({"description": "create a new Google Doc in your Google Drive: 'add to your Google Calendar'"}, "drive")["agent"], "drive")
+
     def test_a_script_shows_its_code_and_is_never_called_a_delete(self):
         shape = H._approval_shape({"request_id": "r1", "pattern_key": "execute_code", "command": "execute_code <<'PY'\nprint('a')\nx = 1\nPY",
                                    "description": "execute_code script execution. The script can spawn subprocesses or mutate files"}, "argus")

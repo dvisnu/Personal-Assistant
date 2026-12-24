@@ -36,11 +36,13 @@ script copies them into the Hermes home folder (`%LOCALAPPDATA%\hermes`).
 | `agents/news/` | **News agent**: digest of recent news on a topic, each story marked (read) or (headline only). Try it: `hermes -p news chat` |
 | `agents/weather/` | **Weather agent**: now and up to 16 days ahead for a named place. Try it: `hermes -p weather chat` |
 | `agents/drive/` | **Drive agent**: finds and reads files in your Google Drive and reports what could be cleaned up (no prompt for reading); saves, edits, copies, moves, renames, trashes and restores files, makes folders, and backs up `storage/` (asks once per request). Try it: `hermes -p drive chat` |
+| `agents/calendar/` | **Calendar agent**: what's on, clashes and free time from all your Google calendars (no prompt for reading); adds, moves and cancels events on your main one, with repeats, reminders and guests, and answers invitations (asks once per request, and names everyone Google will email). Try it: `hermes -p calendar chat` |
 | `plugins/specialist-guard/` | Blocks any tool a delegated specialist isn't configured for |
 | `plugins/knowledge-base/` | `kb_list` / `kb_search` / `kb_read`: read-only, confined to `storage/` |
 | `plugins/news-feed/` | `news_headlines`: recent headlines from Google News RSS (no key; personal use) |
 | `plugins/weather/` | `weather_forecast`: Open-Meteo forecast (no key) |
 | `plugins/drive/` | `drive_search` / `drive_read` / `drive_report` / `drive_create` and tools to make folders, trash, restore, move, copy, edit and back up, through Google's `gwscli`, with one permission prompt per request that changes something; also the fixed `Argus/` folders and the guard that stops Argus's terminal from using Drive unasked |
+| `plugins/google-calendar/` | `calendar_events` / `calendar_free` / `calendar_add` / `calendar_change` / `calendar_delete` / `calendar_reply`, through Google's `gwscli`. Uses the permission and safety code in `plugins/drive/`, so both folders are needed |
 | `web/` | **Web UI** (React + TypeScript + Tailwind): Chat, Files, Knowledge, Agents, Connections. Without the backend it runs in demo mode on a copy of the sample files |
 | `web/server.py`, `web/backend/` | **Web UI backend** (FastAPI, 127.0.0.1:8765): files + trash via `fs.py`, search via `kb.py`, chat via Hermes's API server (127.0.0.1:8642) |
 | `scripts/deploy.py` | Applies `agents/` and `plugins/` to Hermes. Run with `--dry-run` first |
@@ -79,6 +81,9 @@ cd web; npm run dev                      # UI       -> http://127.0.0.1:5173
 
 **Google Drive:** open Connections and click Connect. The first time only, the page also walks you through
 registering with Google (one click there, one downloaded file).
+
+**Google Calendar:** the Connect button below Drive. Both share one Google sign-in, so disconnecting one
+disconnects both.
 
 Or `cd web; npm run build` once, then only the backend: it serves the built UI on http://127.0.0.1:8765.
 

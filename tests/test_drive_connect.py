@@ -58,6 +58,7 @@ class ConnectTest(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.home = Path(folder.name)
         self.commands, self.logins, self.secret_files, self.made = [], [], [], 0
+        self.scopes, self.calendar_fails = "drive.file", False
         self.signed_in, self.fail_create, self.login_lines = False, False, ["Please open:", LINK, "Waiting..."]
         self.d = D.Drive(home=self.home, credentials=self.home / "client.json", find_exe=lambda: "gwscli.exe",
                          install=lambda: "gwscli.exe", run=self.run_cli, popen=self.start_login)
@@ -71,7 +72,10 @@ class ConnectTest(unittest.TestCase):
             self.secret_files.append((path, path.read_bytes(), kw["input"]))
             self.d.credentials.write_text("{}")
         elif action == "status":
-            return done("ok" if self.signed_in else "No logged in user found.")
+            return done("Granted the following scopes:\n" + "\n".join(f"  - https://www.googleapis.com/auth/{s}" for s in self.scopes.split()) if self.signed_in else "No logged in user found.")
+        elif action == "list_calendars":
+            if self.calendar_fails:
+                return done('{"content": [{"text": "Calendar API has not been used"}], "isError": true}', 1)
         elif action == "logout":
             self.signed_in = False
         elif action == "search_files":
@@ -93,7 +97,7 @@ class ConnectTest(unittest.TestCase):
         plugin.mkdir(parents=True, exist_ok=True)
         (self.home / "config.yaml").write_text("plugins:\n  enabled: [file-ops, drive]\n")
         (self.home / "gateway.pid").write_text("{}")
-        for name in ("__init__.py", "guard.py"):
+        for name in ("__init__.py", "guard.py", "permission.py"):
             (plugin / name).write_text("")
             os.utime(plugin / name, (time.time() - plugin_age,) * 2)
 
@@ -226,6 +230,74 @@ class ConnectTest(unittest.TestCase):
         self.assertEqual(self.d.disconnect()["state"], "ready")
         self.assertIn(["auth", "logout"], self.commands)
         self.assertFalse([c for c in self.commands if c[0] == "drive"])
+
+    # ---- Calendar: the same sign-in
+
+    def calendar_on(self):
+        folder = self.home / "plugins" / "google-calendar"
+        folder.mkdir(parents=True, exist_ok=True)
+        old = time.time() - 60
+        for name in ("__init__.py", "changes.py"):
+            (folder / name).write_text("")
+            os.utime(folder / name, (old, old))
+        (self.home / "config.yaml").write_text("plugins:\n  enabled: [drive, google-calendar]\n")
+
+    def finish(self, scopes):
+        self.scopes, self.signed_in = scopes, True
+        self.logins[-1].finish()
+        self.until_idle()
+
+    def test_calendar_needs_its_own_guard_too(self):
+        self.ready()
+        self.assertFalse(self.d.calendar_status()["guardReady"])
+        with self.assertRaisesRegex(D.ConnectError, "Google Calendar safety guard"):
+            self.d.connect("calendar")
+        self.calendar_on()
+        self.assertTrue(self.d.calendar_status()["guardReady"])
+
+    def test_connecting_calendar_keeps_drive(self):
+        self.ready()
+        self.calendar_on()
+        self.signed_in = True  # Drive is connected
+        self.assertEqual((self.d.status()["state"], self.d.calendar_status()["state"]), ("connected", "ready"))
+        self.assertEqual(self.d.connect("calendar"), {"url": LINK})
+        self.assertEqual(self.commands[-1], ["auth", "login", "drive", "docs", "sheets", "calendar"])
+        self.assertEqual((self.d.status()["state"], self.d.calendar_status()["state"], self.d.calendar_status()["url"]), ("connected", "waiting", LINK))
+        self.d.cancel("drive")  # the other card's Cancel doesn't touch this sign-in
+        self.assertEqual(self.d.calendar_status()["state"], "waiting")
+        with self.assertRaisesRegex(D.ConnectError, "already running"):
+            self.d.connect("drive")
+        self.finish("drive.file calendar calendar.readonly")
+        self.assertEqual((self.d.status()["state"], self.d.calendar_status()["state"], self.d.calendar_status()["error"]), ("connected", "connected", None))
+        self.assertEqual(self.made, 0)  # no Drive folders for a calendar sign-in
+
+    def test_calendar_alone_does_not_ask_for_drive(self):
+        self.ready()
+        self.calendar_on()
+        self.d.connect("calendar")
+        self.assertEqual(self.commands[-1], ["auth", "login", "calendar"])
+        self.finish("calendar")
+        self.assertEqual((self.d.status()["state"], self.d.calendar_status()["state"]), ("ready", "connected"))
+
+    def test_unticked_box_or_dead_calendar_is_explained(self):
+        self.ready()
+        self.calendar_on()
+        self.d.connect("calendar")
+        self.finish("drive.file calendar.readonly")
+        self.assertEqual(self.d.calendar_status()["state"], "ready")
+        self.assertIn("tick every box", self.d.calendar_status()["error"])
+        self.assertIsNone(self.d.status()["error"])
+        self.calendar_fails = True
+        self.d.connect("calendar")
+        self.finish("drive.file calendar")
+        self.assertIn("has not been used", self.d.calendar_status()["error"])
+
+    def test_disconnect_ends_both(self):
+        self.ready()
+        self.scopes, self.signed_in = "drive.file calendar", True
+        self.assertEqual(self.d.calendar_status()["state"], "connected")
+        self.d.disconnect()
+        self.assertEqual((self.d.status()["state"], self.d.calendar_status()["state"]), ("ready", "ready"))
 
 
 if __name__ == "__main__":

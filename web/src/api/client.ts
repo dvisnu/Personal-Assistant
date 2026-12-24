@@ -1,5 +1,5 @@
 import type {
-  AgentInfo, BudgetLine, ChatSummary, DeleteResult, DriveStatus, FileContent, FileEntry, FolderNode,
+  AgentInfo, BudgetLine, CalendarStatus, ChatSummary, DeleteResult, DriveStatus, FileContent, FileEntry, FolderNode,
   AwsCosts, Guard, IndexStatus, LatestRun, Message, ModelsState, RunEvent, SearchHit, SearchMode, Skill, SystemStatus, TrashItem,
 } from "./types";
 
@@ -32,7 +32,12 @@ export interface Api {
     connect(): Promise<{ url: string }>;
     cancel(): Promise<void>;
     makeFolders(): Promise<DriveStatus>;
-    disconnect(): Promise<DriveStatus>;
+    disconnect(): Promise<DriveStatus>; // Calendar too: they share one sign-in
+  };
+  calendar: {
+    status(): Promise<CalendarStatus>;
+    connect(): Promise<{ url: string }>;
+    cancel(): Promise<void>;
   };
   agents: {
     list(): Promise<AgentInfo[]>;
@@ -161,6 +166,11 @@ export const liveApi: Api = {
     cancel: () => call("POST", "/api/drive/cancel"),
     makeFolders: () => call("POST", "/api/drive/folders"),
     disconnect: () => call("POST", "/api/drive/disconnect"),
+  },
+  calendar: {
+    status: () => call("GET", "/api/calendar"),
+    connect: () => call("POST", "/api/calendar/connect"),
+    cancel: () => call("POST", "/api/calendar/cancel"),
   },
   agents: {
     list: () => call("GET", "/api/agents"),

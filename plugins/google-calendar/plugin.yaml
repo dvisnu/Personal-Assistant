@@ -1,0 +1,14 @@
+name: google-calendar
+label: Google Calendar
+kind: standalone
+version: 0.1.0
+author: Visnu
+description: >
+  Google Calendar through Google's official CLI (gwscli): calendar_events and calendar_free read
+  every calendar; calendar_add, calendar_change, calendar_delete and calendar_reply change the main
+  one, including guests and invitations. A pre_tool_call hook asks the user once per request that
+  changes something, on a card that names the day, the time, clashes and everybody Google will email;
+  the changing tools refuse to run without that step. Needs the drive plugin's files next to it.
+requires_hermes: ">=0.23.0"
+provides_tools: [calendar_events, calendar_free, calendar_add, calendar_change, calendar_delete, calendar_reply]
+provides_hooks: [pre_tool_call]

@@ -1,9 +1,15 @@
-"""The Connect Google Drive button: install gwscli, register the Google client, sign in, make folders.
+"""The Connect buttons for Google Drive and Calendar: install gwscli, register the Google client, sign in,
+make the Drive folders.
 
 The user clicks; this file does what would otherwise be terminal commands. gwscli prints a sign-in
 link and waits on a local port. We hand that link to the browser and wait for gwscli to finish.
 Passwords and tokens never pass through here: the user types them on Google's page, and gwscli
 stores the result.
+
+One sign-in for both: gwscli keeps a single login with a list of what the user allowed. So connecting
+Calendar asks Google for Drive AND Calendar when Drive is already connected (otherwise Drive would be
+lost), and signing out ends both. What is connected is read from that list, never assumed: on Google's
+page the user can leave a box unticked.
 
 Sign-in is refused until the Drive guard runs in Hermes (guard_ready): otherwise Argus's terminal
 could use the new login without asking.
@@ -29,7 +35,12 @@ DOWNLOAD = "https://dl.google.com/workspace-cli/windows/gwscli.exe"
 # "Personal mode": only this Google account can sign in, no app review, no weekly re-login.
 CLIENT_PAGE = ("https://console.cloud.google.com/auth/overview/personal"
                "?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true")
-SERVICES = ("drive", "docs", "sheets")
+SERVICES = {"drive": ("drive", "docs", "sheets"), "calendar": ("calendar",)}  # what each button asks for
+SCOPE = {"drive": "drive.file", "calendar": "calendar"}  # the permission that shows it was allowed
+NAMES = {"drive": "Google Drive", "calendar": "Google Calendar"}
+GUARD_FILES = {"drive": ("drive/__init__.py", "drive/guard.py", "drive/permission.py"),
+               "calendar": ("google-calendar/__init__.py", "google-calendar/changes.py")}
+PLUGIN = {"drive": "drive", "calendar": "google-calendar"}
 MAX_DOWNLOAD = 100_000_000
 URL_WAIT = 20
 
@@ -100,47 +111,62 @@ class Drive:
         self.credentials = credentials or Path(os.environ.get("APPDATA") or Path.home()) / "gwscli" / "client_credentials.json"
         self.find_exe, self.install, self.run, self.popen = find_exe, install, run, popen
         self.lock = threading.RLock()
-        self.phase = "idle"  # idle -> waiting (the user is on Google's page) -> folders -> idle
+        self.phase = "idle"  # idle -> waiting (the user is on Google's page) -> folders or checking -> idle
+        self.app = "drive"  # which button the phase and the error belong to
         self.url: Optional[str] = None
         self.error: Optional[str] = None
         self.process = None
 
     # ---------------------------------------------------------------- state
 
-    def guard_ready(self) -> bool:
+    def guard_ready(self, app: str = "drive") -> bool:
         """Is the guard enabled for Argus AND was Hermes started after it was installed?
-        (Hermes loads plugin code only at start.)"""
+        (Hermes loads plugin code only at start.) Calendar needs its own plugin and Drive's guard."""
+        needed = ("drive",) if app == "drive" else ("drive", "calendar")
         try:
             config = yaml.safe_load((self.home / "config.yaml").read_text(encoding="utf-8")) or {}
             enabled = (config.get("plugins") or {}).get("enabled") or []
-            newest = max((self.home / "plugins" / "drive" / f).stat().st_mtime for f in ("__init__.py", "guard.py"))
-            return "drive" in enabled and (self.home / "gateway.pid").stat().st_mtime > newest
+            newest = max((self.home / "plugins" / f).stat().st_mtime for a in needed for f in GUARD_FILES[a])
+            return all(PLUGIN[a] in enabled for a in needed) and (self.home / "gateway.pid").stat().st_mtime > newest
         except (OSError, yaml.YAMLError, AttributeError):
             return False
 
-    def signed_in(self) -> bool:
+    def allowed(self) -> set[str]:
+        """Which of the two the user is signed in for: {"drive", "calendar"}."""
         exe = self.find_exe()
         if not exe or not self.credentials.is_file():
-            return False
+            return set()
         try:
-            gws.Gws(exe, run=self.run).check_login()
-            return True
+            text = gws.Gws(exe, run=self.run).login_status()
         except gws.DriveError:
-            return False
+            return set()
+        scopes = set(re.findall(r"googleapis\.com/auth/([\w.]+)", text))
+        return {app for app, scope in SCOPE.items() if scope in scopes}
+
+    def signed_in(self, app: str = "drive") -> bool:
+        return app in self.allowed()
+
+    def _state(self, app: str) -> tuple[str, Optional[str], Optional[str]]:
+        """(state, sign-in link, error) of one card. The other card's sign-in doesn't show here."""
+        with self.lock:
+            mine = self.app == app
+            phase, url, error = (self.phase, self.url, self.error) if mine else ("idle", None, None)
+        if phase != "idle":
+            return phase, url if phase == "waiting" else None, error
+        if not self.credentials.is_file():
+            return "setup", None, error
+        return "connected" if self.signed_in(app) else "ready", None, error
+
+    def calendar_status(self) -> dict:
+        state, url, error = self._state("calendar")
+        return {"state": state, "guardReady": self.guard_ready("calendar"), "error": error, "url": url}
 
     def status(self) -> dict:
-        with self.lock:
-            phase, url, error = self.phase, self.url, self.error
+        state, url, error = self._state("drive")
         ids = layout.load_ids(self.ids_file)
-        if phase != "idle":
-            state = phase
-        elif not self.credentials.is_file():
-            state = "setup"
-        else:
-            state = "connected" if self.signed_in() else "ready"
         return {
             "state": state, "guardReady": self.guard_ready(), "error": error,
-            "url": url if state == "waiting" else None, "clientPage": CLIENT_PAGE, "notice": layout.NOTICE,
+            "url": url, "clientPage": CLIENT_PAGE, "notice": layout.NOTICE,
             "foldersReady": state == "connected" and set(ids) == set(layout.FOLDERS),
             "folders": [{"name": name, "purpose": purpose, "root": key == layout.ROOT,
                          "url": f"https://drive.google.com/drive/folders/{ids[key]}" if state == "connected" and key in ids else None}
@@ -173,27 +199,29 @@ class Drive:
             self.error = None
         return self.status()
 
-    def connect(self) -> dict:
+    def connect(self, app: str = "drive") -> dict:
         """Start the sign-in. Returns {url}: Google's page, for the browser to open."""
+        also = self.allowed() - {app}  # already connected: ask for it again, or the new login would lack it
         with self.lock:
-            if self.phase == "waiting" and self.url:
+            if self.phase == "waiting" and self.url and self.app == app:
                 return {"url": self.url}
             if self.phase != "idle":
                 raise ConnectError("a sign-in is already running")
-            if not self.guard_ready():
-                raise ConnectError("the Drive safety guard isn't running in Hermes yet: deploy it and restart Hermes first")
+            if not self.guard_ready(app):
+                raise ConnectError(f"the {NAMES[app]} safety guard isn't running in Hermes yet: deploy it and restart Hermes first")
             if not self.credentials.is_file():
                 raise ConnectError("do the one-time Google setup first")
             exe = self.find_exe() or self.install()
+            services = [s for a in SERVICES if a == app or a in also for s in SERVICES[a]]
             try:
-                process = self.popen([exe, "auth", "login", *SERVICES], stdin=subprocess.DEVNULL,
+                process = self.popen([exe, "auth", "login", *services], stdin=subprocess.DEVNULL,
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                      encoding="utf-8", errors="replace", **_flags())
             except OSError as exc:
                 raise ConnectError(f"couldn't start gwscli: {exc}") from None
-            self.process, self.phase, self.url, self.error = process, "waiting", None, None
+            self.process, self.phase, self.url, self.error, self.app = process, "waiting", None, None, app
         found = threading.Event()
-        threading.Thread(target=self._follow, args=(process, exe, found), daemon=True).start()
+        threading.Thread(target=self._follow, args=(process, exe, found, app), daemon=True).start()
         found.wait(URL_WAIT)
         with self.lock:
             if self.process is process and self.url:
@@ -202,8 +230,8 @@ class Drive:
         self.cancel()
         raise ConnectError(error or "gwscli gave no sign-in link")
 
-    def _follow(self, process, exe: str, found: threading.Event) -> None:
-        """Runs beside the server: picks up the link, waits for the sign-in, then makes the folders."""
+    def _follow(self, process, exe: str, found: threading.Event, app: str = "drive") -> None:
+        """Runs beside the server: picks up the link, waits for the sign-in, then makes the folders or tries the calendar."""
         lines: list[str] = []
         for line in process.stdout:
             line = line.strip()
@@ -225,10 +253,23 @@ class Drive:
                 error = next((x for x in lines if x.lower().startswith("error")), "")
                 self.phase, self.error = "idle", f"Google sign-in didn't finish. {error}".strip()[:300]
             else:
-                self.phase = "folders"
+                self.phase = "folders" if app == "drive" else "checking"
         found.set()
         if code == 0:
-            self._make_folders(exe)
+            self._make_folders(exe) if app == "drive" else self._check_calendar(exe)
+
+    def _check_calendar(self, exe: str) -> None:
+        """Signed in isn't the same as working: read one line from the calendar before saying "connected"."""
+        error = None
+        try:
+            if not self.signed_in("calendar"):
+                error = "You signed in, but access to Google Calendar wasn't allowed. Connect again and tick every box on Google's page."
+            else:
+                gws.Gws(exe, run=self.run, allowed={("calendar", "list_calendars")}, app=NAMES["calendar"]).call("calendar", "list_calendars", pageSize=1)
+        except Exception as exc:  # a background thread: an unreported error would look like "still working"
+            error = f"Signed in, but Google Calendar doesn't answer: {exc}"
+        with self.lock:
+            self.phase, self.error = "idle", error
 
     def _make_folders(self, exe: str) -> None:
         error = None
@@ -246,12 +287,15 @@ class Drive:
                 raise ConnectError("a sign-in is already running")
             if not self.signed_in():
                 raise ConnectError("connect Google Drive first")
-            self.phase = "folders"
+            self.phase, self.app = "folders", "drive"
         self._make_folders(self.find_exe())
         return self.status()
 
-    def cancel(self) -> None:
+    def cancel(self, app: Optional[str] = None) -> None:
+        """app: only that card's sign-in (the other card may have started its own). None = whatever runs."""
         with self.lock:
+            if app is not None and app != self.app:
+                return
             process, self.process = self.process, None
             if process is not None:
                 self.phase, self.url, self.error = "idle", None, None
@@ -259,11 +303,11 @@ class Drive:
             process.kill()
 
     def disconnect(self) -> dict:
-        """Revoke the login at Google. Files and folders in Drive stay."""
+        """Revoke the login at Google, for Drive and Calendar together. Files and events stay."""
         self.cancel()
         with self.lock:
             if self.phase != "idle":
-                raise ConnectError("still creating the folders; try again in a moment")
+                raise ConnectError("still finishing the sign-in; try again in a moment")
             exe = self.find_exe()
             if exe:
                 try:
@@ -271,7 +315,7 @@ class Drive:
                              encoding="utf-8", errors="replace", timeout=60, **_flags())
                 except (OSError, subprocess.TimeoutExpired) as exc:
                     raise ConnectError(f"couldn't sign out: {exc}") from None
-            if self.signed_in():
+            if self.allowed():
                 raise ConnectError("Google still shows this PC as signed in; try again")
             self.error = None
         return self.status()

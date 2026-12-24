@@ -2,7 +2,7 @@
 // Shapes follow what the Python code already returns (plugins/file-ops/fs.py,
 // plugins/knowledge-base/kb.py) and Hermes's Runs API events, simplified.
 
-export type AgentId = "argus" | "research" | "knowledge" | "files" | "news" | "weather" | "drive";
+export type AgentId = "argus" | "research" | "knowledge" | "files" | "news" | "weather" | "drive" | "calendar";
 
 // ---------- Files (storage/) ----------
 
@@ -79,6 +79,14 @@ export interface DriveStatus {
   notice: string;
   foldersReady: boolean;
   folders: { name: string; purpose: string; root: boolean; url: string | null }[];
+}
+
+export interface CalendarStatus {
+  /** checking = signed in, trying the calendar once. The rest as for Drive: one Google sign-in for both. */
+  state: "setup" | "ready" | "waiting" | "checking" | "connected";
+  guardReady: boolean;
+  error: string | null;
+  url: string | null;
 }
 
 // ---------- Agents ----------
@@ -203,11 +211,13 @@ export interface Delegation {
 export interface ApprovalRequest {
   id: string;
   agent: AgentId;
-  action: "delete" | "overwrite" | "create" | "rename" | "move" | "rename and move" | "copy" | "edit" | "back up" | "restore" | "run";
+  action: "delete" | "overwrite" | "create" | "rename" | "move" | "rename and move" | "copy" | "edit" | "back up" | "restore" | "run" | "add" | "change" | "answer YES" | "answer NO" | "answer MAYBE";
   path: string;
   detail: string;
   /** The full script or command, for "run": what a yes would really start. */
   code?: string;
+  /** Something that can't be taken back: who Google will email. */
+  warning?: string;
 }
 
 /** expired = nobody answered in time, or the run ended first: Hermes no longer waits for it. */

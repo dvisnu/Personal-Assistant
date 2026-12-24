@@ -219,7 +219,7 @@ async def drive_connect():
 
 @app.post("/api/drive/cancel", status_code=204)
 async def drive_cancel():
-    await run(drive.cancel)
+    await run(drive.cancel, "drive")
 
 
 @app.post("/api/drive/folders")
@@ -230,6 +230,22 @@ async def drive_folders():
 @app.post("/api/drive/disconnect")
 async def drive_disconnect():
     return await run(drive.disconnect)
+
+
+# Calendar shares Drive's sign-in, so signing out (/api/drive/disconnect) and the one-time setup are the same.
+@app.get("/api/calendar")
+async def calendar_status():
+    return await run(drive.calendar_status)
+
+
+@app.post("/api/calendar/connect")
+async def calendar_connect():
+    return await run(drive.connect, "calendar")
+
+
+@app.post("/api/calendar/cancel", status_code=204)
+async def calendar_cancel():
+    await run(drive.cancel, "calendar")
 
 
 # ---------------------------------------------------------------- models

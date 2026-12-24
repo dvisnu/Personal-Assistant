@@ -1,4 +1,6 @@
-"""The only door to Google Drive: runs Google's official CLI (`gwscli`), one command at a time.
+"""The only door to Google: runs Google's official CLI (`gwscli`), one command at a time.
+
+Used by Drive and, with its own list of allowed commands, by plugins/google-calendar.
 
 Why not call the Drive REST API ourselves: from 2027-02-01 Google requires AI-driven tools to use
 its MCP servers or gwscli. gwscli also keeps the login (this code never sees a token).
@@ -74,13 +76,14 @@ def _error_text(stdout: str, stderr: str) -> str:
 
 
 class Gws:
-    def __init__(self, exe: Optional[str] = None, run: Run = subprocess.run):
+    def __init__(self, exe: Optional[str] = None, run: Run = subprocess.run, allowed=frozenset(ALLOWED), app: str = "Google Drive"):
         self.exe = exe or find_exe()
+        self.allowed, self.app = allowed, app
         self._run = run
 
     def _raw(self, service: str, action: str, flags: dict, confirmed: bool = False, timeout: int = TIMEOUT) -> str:
-        if (service, action) not in ALLOWED:
-            raise DriveError(f"'{service} {action}' is not an allowed Drive command")
+        if (service, action) not in self.allowed:
+            raise DriveError(f"'{service} {action}' is not an allowed {self.app} command")
         if not self.exe:
             raise NotConnected("gwscli (Google's Workspace CLI) is not installed")
         if self.exe.lower().endswith((".cmd", ".bat")):
@@ -89,24 +92,26 @@ class Gws:
         for name, value in flags.items():
             if value is True:
                 command.append(f"--{name}")
+            elif isinstance(value, (list, tuple)):  # a flag that may be given more than once
+                command.extend(f"--{name}={item}" for item in value)
             elif value not in (None, False):
                 command.append(f"--{name}={value}")
         if len(subprocess.list2cmdline(command)) > MAX_COMMAND:
-            raise DriveError("the text is too long to send in one go: split it into smaller files")
+            raise DriveError("the text is too long to send in one go: split it into smaller parts")
         try:
             result = self._run(command, capture_output=True, text=True, encoding="utf-8",
                                errors="replace", timeout=timeout, shell=False,
                                **({"input": "ALLOW_ONCE\n"} if confirmed else {"stdin": subprocess.DEVNULL}),
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env={**os.environ, "GWSCLI_TELEMETRY_ENABLED": "0"})
         except subprocess.TimeoutExpired:
-            raise DriveError(f"Google Drive did not answer within {timeout} seconds. The action may "
+            raise DriveError(f"{self.app} did not answer within {timeout} seconds. The action may "
                              "still have gone through: check before trying again") from None
         except OSError as exc:
             raise NotConnected(f"could not start gwscli: {exc}") from None
         stdout, stderr = result.stdout or "", result.stderr or ""
         text = (stdout + stderr).lower()
         if "no logged in user" in text or "no valid cached token" in text:
-            raise NotConnected("Google Drive isn't connected: connect it on the Connections page of the web UI")
+            raise NotConnected(f"{self.app} isn't connected: connect it on the Connections page of the web UI")
         if "confirmation required" in text:
             raise DriveError("Google wants its own confirmation for this action. Nothing was changed.")
         if result.returncode != 0 or '"iserror": true' in text[-400:]:
@@ -126,4 +131,8 @@ class Gws:
 
     def check_login(self) -> None:
         """Raises NotConnected if nobody is signed in. Doesn't touch the user's files."""
-        self._raw("auth", "status", {})
+        self.login_status()
+
+    def login_status(self) -> str:
+        """gwscli's own words: which permissions the user gave. Raises NotConnected if nobody is signed in."""
+        return self._raw("auth", "status", {})

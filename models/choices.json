@@ -1,5 +1,9 @@
 {
   "agents": {
+    "calendar": [
+      "aws-claude-haiku-4.5",
+      "aws-minimax-m2.5"
+    ],
     "drive": [
       "aws-claude-haiku-4.5",
       "aws-minimax-m2.5"

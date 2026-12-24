@@ -48,12 +48,13 @@ const AGENT_STYLE: Record<AgentId, string> = {
   news: "bg-news-tint text-news",
   weather: "bg-weather-tint text-weather",
   drive: "bg-drive-tint text-drive",
+  calendar: "bg-calendar-tint text-calendar",
 };
 export const AGENT_TEXT: Record<AgentId, string> = {
-  argus: "text-argus", research: "text-research", knowledge: "text-knowledge", files: "text-files", news: "text-news", weather: "text-weather", drive: "text-drive",
+  argus: "text-argus", research: "text-research", knowledge: "text-knowledge", files: "text-files", news: "text-news", weather: "text-weather", drive: "text-drive", calendar: "text-calendar",
 };
 export const AGENT_DOT: Record<AgentId, string> = {
-  argus: "bg-ink", research: "bg-accent", knowledge: "bg-knowledge-solid", files: "bg-files", news: "bg-news", weather: "bg-weather", drive: "bg-drive",
+  argus: "bg-ink", research: "bg-accent", knowledge: "bg-knowledge-solid", files: "bg-files", news: "bg-news", weather: "bg-weather", drive: "bg-drive", calendar: "bg-calendar",
 };
 
 export function AgentBadge({ agent, children, live }: { agent: AgentId; children: ReactNode; live?: boolean }) {
