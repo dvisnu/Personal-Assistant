@@ -9,7 +9,7 @@ import { applyToReply } from "./reduce";
 import financeDemo from "./finance-demo.json";
 import { SOULS } from "./souls";
 import type {
-  AgentId, AgentInfo, ApprovalRequest, AssistantMessage, BudgetLine, ChatSummary, DriveStatus, Citation,
+  AgentId, AgentInfo, ApprovalRequest, AssistantMessage, ChatSummary, DriveStatus, Citation,
   FileContent, FileEntry, FileKind, FileReport, FinanceState, LatestRun, Message, RunEvent, SearchHit,
   ModelInfo, ModelsState, SearchMode, TraceStep, TrashItem,
 } from "./types";
@@ -271,12 +271,6 @@ function searchDocs(query: string, mode: SearchMode, limit = 8): SearchHit[] {
   return hits.sort((a, b) => b.score - a.score).slice(0, limit);
 }
 
-// ---------------------------------------------------------------- budget (requests in the last minute / today)
-
-const log: { at: number; kind: "nvidia" | "embed" | "lite" }[] = [];
-const record = (kind: "nvidia" | "embed" | "lite", n = 1) => { for (let i = 0; i < n; i++) log.push({ at: Date.now(), kind }); };
-let embedToday = 31;
-
 // ---------------------------------------------------------------- agents
 
 const AGENTS: AgentInfo[] = [
@@ -365,7 +359,6 @@ class Run {
   async step(agent: AgentId, tool: string, preview: string, ms = 650, status: "done" | "error" = "done") {
     const step: TraceStep = { id: uid("s"), agent, tool, preview, status: "running" };
     this.emit({ type: "tool.started", step });
-    record("nvidia");
     await sleep(ms);
     this.emit({ type: "tool.completed", stepId: step.id, status, durationMs: ms });
     if (agent !== "argus") this.steps++;
@@ -381,7 +374,6 @@ class Run {
   }
 
   async say(text: string, extra: { citations?: Citation[]; report?: FileReport } = {}) {
-    record("nvidia");
     const words = text.split(/(?<=\s)/);
     for (let i = 0; i < words.length; i += 3) {
       this.emit({ type: "message.delta", text: words.slice(i, i + 3).join("") });
@@ -516,7 +508,6 @@ async function argus(text: string, emit: Emit, runId: string): Promise<void> {
     const run = new Run(emit, "knowledge");
     await run.delegate(`Today is ${now().toDateString()}. Answer from the user's documents: "${t}". Cite file:line.`);
     let hits = searchDocs(t, "hybrid", 6);
-    record("embed"); embedToday++;
     await run.step("knowledge", "kb_search", `"${tokens(t).join(" ")}"`, 800);
     if (!hits.length) {
       hits = searchDocs(t, "meaning", 6);
@@ -670,13 +661,11 @@ export const mockApi: Api = {
 
   search: {
     async query(q, mode) {
-      if (mode !== "keyword") { record("embed"); embedToday++; }
       return delay(searchDocs(q, mode), 260);
     },
     status: () => delay({ documents: files.size, passages: passages().length, fileTypes: [".md", ".txt", ".docx", ".pdf"], embeddings: "Gemini Embedding 2, cached", meaning: true, lastIndexed: minutesAgo(26) }),
     async reindex() {
       await sleep(900);
-      record("embed", 2); embedToday += 2;
       return { documents: files.size, passages: passages().length, fileTypes: [".md", ".txt", ".docx", ".pdf"], embeddings: "Gemini Embedding 2, cached", meaning: true, lastIndexed: now().toISOString() };
     },
   },
@@ -726,15 +715,6 @@ export const mockApi: Api = {
   },
   agents: {
     list: () => delay(AGENTS),
-    budget() {
-      const minute = Date.now() - 60_000;
-      const lines: BudgetLine[] = [
-        { id: "nvidia", label: "NVIDIA · all agents share it", used: log.filter((l) => l.kind === "nvidia" && l.at > minute).length, limit: 40, per: "minute" },
-        { id: "lite", label: "Gemini Flash Lite (fallback)", used: log.filter((l) => l.kind === "lite").length, limit: 500, per: "day" },
-        { id: "embed", label: "Gemini embeddings", used: embedToday, limit: 1000, per: "day" },
-      ];
-      return delay(lines, 60);
-    },
     guards: () => delay([
       { name: "Specialist guard", description: "A specialist can only use its own tools.", active: true },
       { name: "No bank access", description: "Finance has only its own notebook: no web, no payments. It refuses to keep card numbers, account numbers, PINs and codes.", active: true },

@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import re
 import threading
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
 from .config import HERMES_HOME, STORAGE, cohere, gemini, kb, registry, secret
@@ -25,33 +25,6 @@ def chosen_embedding() -> dict | None:
     """The catalogue entry you picked on the Models page. None: search by meaning is off, or not decided."""
     wanted = registry.choices()["embedding"]
     return registry.find("embeddings", wanted) if wanted and wanted != registry.OFF else None
-
-
-class Usage:
-    """Requests this server made (an estimate of the free-tier budget, not Hermes's own count)."""
-
-    def __init__(self):
-        self.lock = threading.Lock()
-        self.events: list[tuple[datetime, str]] = []
-
-    def add(self, kind: str, n: int = 1):
-        with self.lock:
-            now = datetime.now()
-            self.events += [(now, kind)] * n
-            self.events = [e for e in self.events if e[0] > now - timedelta(days=1)]
-
-    def count(self, kind: str, window: timedelta) -> int:
-        since = datetime.now() - window
-        with self.lock:
-            return sum(1 for t, k in self.events if k == kind and t > since)
-
-    def today(self, kind: str) -> int:
-        start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
-        with self.lock:
-            return sum(1 for t, k in self.events if k == kind and t >= start)
-
-
-usage = Usage()
 
 
 class Search:
@@ -89,11 +62,11 @@ class Search:
     def has_embeddings(self) -> bool:
         return self.base.embedder is not None
 
-    def _embed_missing(self, chunks) -> int:
-        """Embed passages not in the cache yet. Returns how many API requests that took."""
+    def _embed_missing(self, chunks) -> None:
+        """Embed passages not in the cache yet."""
         b = self.base
         if not b.embedder:
-            return 0
+            return
         model = b.embedder.model_id
         keys = {id(c): kb.EmbeddingCache.key(model, c.file, c.text) for c in chunks}
         missing = [c for c in chunks if keys[id(c)] not in b.vectors.vectors]
@@ -102,8 +75,6 @@ class Search:
             for c, v in zip(missing, vectors):
                 b.vectors.vectors[keys[id(c)]] = v
             b.vectors.save(set(keys.values()))
-            return max(1, -(-len(missing) // (cohere if self.model["provider"] == "bedrock" else gemini).BATCH))
-        return 0
 
     def query(self, q: str, mode: str, limit: int = 8) -> list[dict]:
         q = q.strip()
@@ -125,7 +96,7 @@ class Search:
                     if mode == "meaning":
                         raise ValueError("search by meaning is off: pick a model for it on the Models page")
                 else:
-                    usage.add("embed", self._embed_missing(chunks) + 1)
+                    self._embed_missing(chunks)
                     sim = self.base._similarities(q, chunks, ids)
             # Embeddings score EVERY passage; unrelated ones still land around 0.55-0.67 with
             # Gemini Embedding 2 (measured on the samples). Keep only clear matches: near the
@@ -176,6 +147,6 @@ class Search:
     def reindex(self) -> dict:
         with self.lock:
             chunks = self.base.refresh()
-            usage.add("embed", self._embed_missing(chunks))
+            self._embed_missing(chunks)
             self.last_indexed = datetime.now()
         return self.status()

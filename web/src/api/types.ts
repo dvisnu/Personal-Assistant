@@ -98,14 +98,6 @@ export interface AgentInfo {
   soul: string; // full SOUL.md text
 }
 
-export interface BudgetLine {
-  id: string;
-  label: string;
-  used: number;
-  limit: number;
-  per: "minute" | "day";
-}
-
 export interface Guard {
   name: string;
   description: string;

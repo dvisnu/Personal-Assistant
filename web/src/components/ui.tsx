@@ -138,24 +138,6 @@ export function PageHeader({ title, description }: { title: string; description?
   );
 }
 
-// ---------- Meter ----------
-
-export function Meter({ label, used, limit, unit, }: { label: string; used: number; limit: number; unit: string }) {
-  const pct = Math.min(100, (used / limit) * 100);
-  const hot = pct >= 80;
-  return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex justify-between gap-2 text-[13px]">
-        <span>{label}</span>
-        <span className={cn("shrink-0 whitespace-nowrap font-semibold", hot && "font-semibold text-danger")}>{used} / {limit} {unit}</span>
-      </div>
-      <div className="h-1.5 rounded-full bg-line" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={limit} aria-valuenow={used}>
-        <div className={cn("h-1.5 rounded-full transition-[width] duration-500", hot ? "bg-danger" : "bg-accent")} style={{ width: `${Math.max(pct, used > 0 ? 2 : 0)}%` }} />
-      </div>
-    </div>
-  );
-}
-
 // ---------- Spinner / skeleton / empty ----------
 
 export function Spinner({ className }: { className?: string }) {

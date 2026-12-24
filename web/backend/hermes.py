@@ -226,7 +226,6 @@ class Hermes:
         self.base = base.rstrip("/")
         self._client: Optional[httpx.AsyncClient] = None
         self.runs: dict[str, Run] = {}
-        self.step_times: list[float] = []
 
     # ---------------------------------------------------------------- plumbing
 
@@ -264,11 +263,6 @@ class Hermes:
             return r.status_code == 200
         except Exception:
             return False
-
-    def steps_last_minute(self) -> int:
-        cutoff = time.time() - 60
-        self.step_times = [t for t in self.step_times if t > cutoff]
-        return len(self.step_times)
 
     # ---------------------------------------------------------------- chats = Hermes sessions
 
@@ -474,7 +468,6 @@ class Hermes:
                     fn = call.get("function") or {}
                     step_id = uuid.uuid4().hex[:10]
                     run.child_steps[cid] = step_id
-                    self.step_times.append(time.time())
                     preview = fn.get("arguments") or ""
                     try:
                         a = json.loads(preview)
@@ -537,7 +530,6 @@ class Hermes:
     def _translate(self, run: Run, ev: dict) -> None:
         name = ev.get("event") or ev.get("type") or ""
         if name == "tool.started":
-            self.step_times.append(time.time())
             tool, preview = ev.get("tool") or "tool", str(ev.get("preview") or "")
             agent = "argus"
             if tool == "delegate_task":

@@ -1,5 +1,5 @@
 import type {
-  AgentInfo, BudgetLine, CalendarStatus, ChatSummary, DeleteResult, DriveStatus, FileContent, FileEntry, FinanceState, MoneyEntry,
+  AgentInfo, CalendarStatus, ChatSummary, DeleteResult, DriveStatus, FileContent, FileEntry, FinanceState, MoneyEntry,
   AwsCosts, Guard, IndexStatus, LatestRun, Message, ModelsState, RunEvent, SearchHit, SearchMode, Skill, SystemStatus, TrashItem,
 } from "./types";
 
@@ -54,7 +54,6 @@ export interface Api {
   };
   agents: {
     list(): Promise<AgentInfo[]>;
-    budget(): Promise<BudgetLine[]>;
     guards(): Promise<Guard[]>;
     skills(): Promise<Skill[]>;
   };
@@ -196,7 +195,6 @@ export const liveApi: Api = {
   },
   agents: {
     list: () => call("GET", "/api/agents"),
-    budget: () => call("GET", "/api/budget"),
     guards: () => call("GET", "/api/guards"),
     skills: () => call("GET", "/api/skills"),
   },

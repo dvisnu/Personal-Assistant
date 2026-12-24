@@ -4,10 +4,10 @@ import type { AgentId, AgentInfo } from "../api/types";
 import { useWorking } from "../chat/store";
 import { Logo } from "../components/Logo";
 import { useChats } from "../components/Shell";
-import { agentColor, AgentTile, CardTitle, LoadError, Meter, PageHeader, Skeleton } from "../components/ui";
+import { agentColor, AgentTile, CardTitle, LoadError, PageHeader, Skeleton } from "../components/ui";
 import { useApi } from "../lib/context";
 import { cn } from "../lib/format";
-import { useKept, usePoll, useQuery } from "../lib/query";
+import { useKept, useQuery } from "../lib/query";
 import { useKeptScroll } from "../lib/scroll";
 import { Details } from "./agents/Details";
 import { LANES } from "./agents/info";
@@ -149,13 +149,11 @@ function Wires({ lanes, selected, working }: { lanes: AgentId[][]; selected: Age
   );
 }
 
-/** What holds for the whole team: guards, skills, and how much of the free model limits is used. */
+/** What holds for the whole team: guards and skills. */
 function House() {
   const { api } = useApi();
   const { data: guards } = useQuery("guards", () => api.agents.guards());
   const { data: skills } = useQuery("skills", () => api.agents.skills());
-  const { data: budget, reload } = useQuery("budget", () => api.agents.budget());
-  usePoll(reload, 5000);
   return (
     <div className="mt-9 grid items-start gap-x-8 gap-y-7 @min-[590px]/team:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
       <section>
@@ -170,20 +168,13 @@ function House() {
           ))}
         </ul>
       </section>
-      <div className="flex flex-col gap-6">
-        <section>
-          <CardTitle>Skills</CardTitle>
-          {skills?.map((s) => (
-            <div key={s.name} className="mt-2.5 flex gap-2.5"><Sparkles size={17} className="mt-0.5 shrink-0 text-gold" aria-hidden /><div className="min-w-0"><div className="font-mono text-[13px]">{s.name}</div><div className="text-muted">{s.description}</div></div></div>
-          ))}
-          <p className="mt-3 border-t border-line pt-2.5 text-[13px] text-muted">Coming later: always-on gateway and scheduled jobs (Phase 7).</p>
-        </section>
-        <section aria-label="Model budget">
-          <CardTitle>Model budget</CardTitle>
-          <div className="mb-2 mt-2.5 flex flex-col gap-3">{budget?.map((l) => <Meter key={l.id} label={l.label} used={l.used} limit={l.limit} unit={l.per === "minute" ? "per min" : "today"} />) ?? <Skeleton className="h-8" />}</div>
-          <p className="text-[13px] text-muted">If a model is busy or down, the agent's backups take over. You pick them on the Models page.</p>
-        </section>
-      </div>
+      <section>
+        <CardTitle>Skills</CardTitle>
+        {skills?.map((s) => (
+          <div key={s.name} className="mt-2.5 flex gap-2.5"><Sparkles size={17} className="mt-0.5 shrink-0 text-gold" aria-hidden /><div className="min-w-0"><div className="font-mono text-[13px]">{s.name}</div><div className="text-muted">{s.description}</div></div></div>
+        ))}
+        <p className="mt-3 border-t border-line pt-2.5 text-[13px] text-muted">Coming later: always-on gateway and scheduled jobs (Phase 7).</p>
+      </section>
     </div>
   );
 }

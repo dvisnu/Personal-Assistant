@@ -17,7 +17,7 @@ from .drive import ConnectError, Drive
 from .finance import Finance
 from .hermes import Hermes, HermesError
 from .models import Models, ModelsError
-from .search import Search, usage
+from .search import Search
 from .storage import Storage
 
 storage = Storage()
@@ -116,17 +116,6 @@ async def get_guards():
 @app.get("/api/skills")
 async def get_skills():
     return await run(agents.skills)
-
-
-@app.get("/api/budget")
-async def budget():
-    lines = [
-        {"id": "nvidia", "label": "NVIDIA · tool steps from this UI (estimate)",
-         "used": hermes.steps_last_minute(), "limit": 40, "per": "minute"},
-    ]
-    if search.model and search.model["provider"] == "gemini":  # AWS has no daily free limit: it bills per use
-        lines.append({"id": "embed", "label": "Gemini embeddings · from this UI", "used": usage.today("embed"), "limit": 1000, "per": "day"})
-    return lines
 
 
 # ---------------------------------------------------------------- files
