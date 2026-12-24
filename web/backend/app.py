@@ -24,8 +24,8 @@ storage = Storage()
 search = Search()
 hermes = Hermes()
 drive = Drive()
-finance = Finance()
 models = Models(on_embedding=search.reload)
+finance = Finance(ask=lambda system, messages: models.ask("finance", system, messages), model=lambda: models.name_of("finance"))
 DIST = REPO / "web" / "dist"
 
 

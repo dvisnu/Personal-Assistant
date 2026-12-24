@@ -206,15 +206,15 @@ def look(book: Book, data: bytes, categories=None, day_first=None, plus_is=None)
     got = read(data, book.currency(), book.today, day_first, plus_is or None)
     given = {money.words(k): v for k, v in (categories or {}).items() if money.words(k)}
     start, end = min(r["date"] for r in got["rows"]), max(r["date"] for r in got["rows"])
-    known = book.rows("SELECT * FROM entries WHERE date BETWEEN ? AND ?", (date.fromisoformat(start) - timedelta(days=3)).isoformat(), end)
+    known = book.rows("SELECT * FROM entries WHERE date BETWEEN ? AND ?", (date.fromisoformat(start) - timedelta(days=10)).isoformat(), (date.fromisoformat(end) + timedelta(days=10)).isoformat())
     left, twice, new, guesses = list(known), [], [], {}
 
     def match(r, near: bool):
-        """The same payment in the notebook. One you typed yourself may be up to 3 days older than the bank's date."""
+        """The same payment in the notebook. One you typed yourself may be 3 days off the bank's date, a bill you ticked off 10."""
         for k in left:
             gap = (date.fromisoformat(r["date"]) - date.fromisoformat(k["date"])).days
             same = (k["paid"] or k["amount"]) == r["amount"] and (k["kind"] == r["kind"] or k["kind"] == "transfer")
-            if same and (gap == 0 or near and 0 < gap <= 3 and k["source"] != "import"):
+            if same and (gap == 0 or near and abs(gap) <= (10 if k["bill_id"] else 3) and k["source"] != "import"):
                 left.remove(k)
                 return k
         return None
@@ -243,7 +243,7 @@ def look(book: Book, data: bytes, categories=None, day_first=None, plus_is=None)
                     guesses[key] = book.guess(what + " " + r["text"], kind)
                 category = guesses[key]
         new.append({"kind": kind, "amount": r["amount"], "paid": None, "date": r["date"], "category": category or ("Other" if kind == "expense" else "Other income"),
-                    "what": what[:120], "bill_id": None, "source": "import", "sure": category is not None, "text": r["text"]})
+                    "what": what[:120], "bill_id": None, "due": None, "source": "import", "sure": category is not None, "text": r["text"]})
     unplaced: dict[str, dict] = {}
     for r in new:
         if not r["sure"]:

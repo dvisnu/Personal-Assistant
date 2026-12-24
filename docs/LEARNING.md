@@ -1201,3 +1201,42 @@ The audit log was empty.
   written it as `411111XXXXXX1111`. Now there's a test for that too.
 - **A pretend model.** To test the agent inside the real Hermes without paying, a small program played the model and asked for tools in a fixed order.
   Hermes couldn't tell. It proves the wiring and the limits, not how well a real model follows the instructions. (A name for this: a **stub**.)
+
+## Lesson 28: AI on the Finance page (`web/backend/finance_ai.py`, `plugins/finance/insights.py`)
+
+- **Start with the question, not the data.** The old page showed every number it had. The new one asks what you want to know: "what can I still spend?",
+  "where did the rest go?". Each tab answers one question, and the biggest text is the answer.
+- **Numbers should add up in front of you.** Spent + bills + put aside + left + no job yet is always what comes in. A test makes 60 random notebooks and checks
+  it. (A name for something that must always be true: an **invariant**.)
+- **Rules find, AI words.** Plain code finds "Shopping is ₹215 over its limit", because that must be right. The model only chooses which finding helps you today and
+  says it nicely. If the model is down, you still get the finding.
+- **Don't trust, check.** We ask the model not to invent amounts, and then check anyway: every amount in its answer must be in the data it got. A sentence with
+  another one is left out. Asking is a wish; checking is a rule.
+- **A button must say what it does.** Text from outside, like a shop's name in a statement, could try to trick the model. So the model can only
+  propose a change. Our code writes the label from the real change, and nothing happens before you click. (The trick is called **prompt injection**.)
+- **Old words, new numbers.** "₹500 left" is wrong once you buy lunch. We store a fingerprint of the numbers with the AI's words, and stop showing the words when the
+  numbers change.
+- **Pay only for something new.** The daily look needs three things: you open the page, something changed, and it hasn't looked today. The server decides, so two
+  open tabs still make one request.
+- **Let slow work live on the server.** The answer is made there, and the page asks every second "done yet?" (**polling**). Leave the page, and the answer is
+  waiting when you come back.
+- **An average is a bad limit.** If ₹4,000 is your average, about half your months cost more. So spare money lifts a limit towards your most expensive recent month: one
+  you can keep.
+- **Old notebooks must still open.** Goals got a new column, `monthly`. The notebook knows its own version number and adds what's missing when it opens. (A name
+  for this: a **migration**.)
+
+## Lesson 29: Two years in twenty seconds (bills and payments, `tests/test_finance_months.py`)
+
+- **One thing, written down twice.** You wrote "rent 5000" and later added the bill Rent. The notebook saw two things and took the money off twice. Now a payment
+  remembers which bill it paid, and for which date. (A name for one row pointing at another: a **foreign key**.)
+- **Order shouldn't matter.** Payment first or bill first must give the same result. If the order of two steps changes the answer, there's a bug near.
+- **Live the life, don't only test the button.** Every single test passed while the page was wrong for you. So now five made-up people use it for 24 months: they pay late,
+  make typing mistakes, undo, lose a job, buy the laptop. (A name for this: a **simulation**.)
+- **Who knows the truth?** A test needs the right answer from somewhere else. A tiny second calculation keeps the same books in the simplest way, and both must agree.
+  (A name for that: an **oracle**.)
+- **The same luck every time.** The made-up lives are random, but from a fixed start number, a **seed**. If month 17 goes wrong, you can run exactly that life again.
+- **Saying isn't doing.** A model can answer "Done, I added it!" and do nothing. Our code looks at what really changed. Nothing changed? Then it's asked again.
+- **A check can leak.** We told the model "₹65,078 isn't in the data", and that sentence itself put ₹65,078 on the list of allowed amounts. The wrong number passed at the second try.
+  Watch what your own safety code adds to the list it checks against.
+- **Give answers, not puzzles.** The model was bad at "next Friday" and "last week". Our code works those out and hands them over.
+- **Repair the old data too.** Fixing the code doesn't fix a notebook that already counted a bill twice. So it's repaired when it opens, and we tried that on a copy first.

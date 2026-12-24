@@ -26,11 +26,11 @@ const router = createBrowserRouter([
       { path: "chat/:chatId", element: <ChatPage /> },
       { path: "files", element: <FilesPage /> },
       { path: "agents", element: <AgentsPage /> },
+      { path: "finance", element: <FinancePage /> },
       {
         element: <Page />,
         children: [
           { path: "knowledge", element: <KnowledgePage /> },
-          { path: "finance", element: <FinancePage /> },
           { path: "models", element: <ModelsPage /> },
           { path: "connections", element: <ConnectionsPage /> },
         ],

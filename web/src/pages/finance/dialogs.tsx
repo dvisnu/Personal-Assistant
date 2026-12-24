@@ -1,21 +1,24 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { FileUp, Trash2 } from "lucide-react";
-import type { BudgetPlan, EntryKind, StatementLook } from "../../api/types";
+import type { BillStart, EntryKind, StatementLook } from "../../api/types";
 import { cn } from "../../lib/format";
-import { Button, Card, CardTitle, Dialog, Field, inputClass, Notice, Spinner } from "../../components/ui";
-import { shortDay, today, useFinance, type FinanceDialog } from "./use";
+import { Button, Card, CardTitle, CopyButton, Dialog, Field, inputClass, Notice, Spinner } from "../../components/ui";
+import { dayName, monthName, monthOnly, shortDay, useFinance, type FinanceDialog } from "./use";
 
 const NEW = "\n"; // no category has this name
 
 export function Dialogs({ dialog, onClose }: { dialog: FinanceDialog | null; onClose: () => void }) {
   switch (dialog?.kind) {
     case "entry": return <EntryDialog id={dialog.id} onClose={onClose} />;
-    case "budget": return <BudgetDialog onClose={onClose} />;
     case "bill": return <BillDialog id={dialog.id} start={dialog.start} onClose={onClose} />;
     case "pay": return <PayDialog id={dialog.id} onClose={onClose} />;
     case "goal": return <GoalDialog id={dialog.id} onClose={onClose} />;
     case "save": return <SaveDialog id={dialog.id} onClose={onClose} />;
+    case "buy": return <BuyDialog id={dialog.id} onClose={onClose} />;
+    case "income": return <IncomeDialog month={dialog.month} onClose={onClose} />;
+    case "leftover": return <LeftoverDialog way={dialog.way} onClose={onClose} />;
     case "settle": return <SettleDialog person={dialog.person} onClose={onClose} />;
+    case "remind": return <RemindDialog person={dialog.person} onClose={onClose} />;
     case "lend": return <LendDialog onClose={onClose} />;
     case "statement": return <StatementDialog onClose={onClose} />;
     case "currency": return <CurrencyDialog onClose={onClose} />;
@@ -82,14 +85,14 @@ const categoryBody = (value: string, own: string) => (value === NEW ? { category
 // ---------------------------------------------------------------- entry
 
 function EntryDialog({ id, onClose }: { id?: number; onClose: () => void }) {
-  const { state, act, plain, show } = useFinance();
+  const { state, act, plain, show, today } = useFinance();
   const [old] = useState(() => state.entries.find((e) => e.id === id));
   const [kind, setKind] = useState<EntryKind>(old?.kind ?? "expense");
   const [amount, setAmount] = useState(old ? plain(old.amount) : "");
   const [what, setWhat] = useState(old?.what ?? "");
   const [category, setCategory] = useState(old && old.kind !== "transfer" ? old.category : "");
   const [own, setOwn] = useState("");
-  const [date, setDate] = useState(old?.date ?? today());
+  const [date, setDate] = useState(old?.date ?? today);
   const [people, setPeople] = useState("");
   const [payer, setPayer] = useState("");
   const names = people.split(",").map((n) => n.trim()).filter(Boolean);
@@ -114,7 +117,7 @@ function EntryDialog({ id, onClose }: { id?: number; onClose: () => void }) {
       {kind === "transfer" && <p className="text-[13px] text-muted">Money moved between your own accounts, cash you took out, or a card you paid off. It doesn't count as spending.</p>}
       <div className="grid grid-cols-2 gap-3">
         <Amount id="e-amount" label={split ? "Your share" : `Amount (${state.currency})`} value={amount} onChange={setAmount} disabled={split} />
-        <Input id="e-date" label="Day" type="date" max={today()} value={date} onChange={(e) => setDate(e.target.value)} />
+        <Input id="e-date" label="Day" type="date" max={today} value={date} onChange={(e) => setDate(e.target.value)} />
       </div>
       {split && <p className="-mt-2 text-[13px] text-muted">You paid {show(old!.paid!)} and split it. To change the amount, delete it and add it again.</p>}
       <Input id="e-what" label="What for" value={what} maxLength={120} onChange={(e) => setWhat(e.target.value)} placeholder="Lunch" hint="Never write card numbers or PINs here. They are refused." />
@@ -129,76 +132,26 @@ function EntryDialog({ id, onClose }: { id?: number; onClose: () => void }) {
   );
 }
 
-// ---------------------------------------------------------------- budget
-
-function BudgetDialog({ onClose }: { onClose: () => void }) {
-  const { state, act, plain, show } = useFinance();
-  const o = state.overview;
-  const [before] = useState(() => {
-    const out: Record<string, string> = { total: o.budget ? plain(o.budget.limit) : "" };
-    for (const c of o.categories) if (c.limit !== null) out[c.category] = plain(c.limit);
-    return out;
-  });
-  const [limits, setLimits] = useState(before);
-  const [income, setIncome] = useState("");
-  const [save, setSave] = useState("");
-  const [plan, setPlan] = useState<BudgetPlan | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  async function suggest() {
-    setBusy(true);
-    const p = await act<BudgetPlan>("plan", { income, save });
-    setBusy(false);
-    if (!p) return;
-    setPlan(p);
-    setIncome(plain(p.income));
-    setSave(plain(p.save));
-    setLimits({ total: plain(p.limit), ...Object.fromEntries(p.categories.map((c) => [c.category, plain(c.limit)])) });
-  }
-  async function submit() {
-    const names = [...new Set([...Object.keys(before), ...Object.keys(limits)])];
-    const budgets = names.filter((n) => (limits[n] ?? "").trim() !== (before[n] ?? "")).map((n) => ({ category: n, amount: (limits[n] ?? "").trim() || 0 }));
-    return !budgets.length || !!(await act("budgets", { month: o.month, budgets }, "Budget saved"));
-  }
-  const field = (name: string, label: string) => (
-    <div key={name} className="flex items-center gap-3">
-      <label htmlFor={`b-${name}`} className={cn("min-w-0 flex-1 truncate", name === "total" && "font-semibold")}>{label}</label>
-      <input id={`b-${name}`} inputMode="decimal" autoComplete="off" placeholder="No limit" value={limits[name] ?? ""} onChange={(e) => setLimits({ ...limits, [name]: e.target.value })} className={cn(inputClass, "w-32! text-right")} />
-    </div>
-  );
-  return (
-    <Form title="Budget" description="Limits count from this month on, until you change them. Earlier months keep theirs." submit="Save budget" ready={!busy} onSave={submit} onClose={onClose} width="max-w-lg">
-      <div className="flex flex-col gap-3 rounded-xl border border-line bg-subtle p-4">
-        <div className="grid grid-cols-2 gap-3">
-          <Amount id="b-income" label="Comes in per month" placeholder="From your entries" value={income} onChange={setIncome} />
-          <Amount id="b-save" label="Put aside per month" placeholder="Suggest it" value={save} onChange={setSave} />
-        </div>
-        <Button onClick={() => void suggest()} disabled={busy}>{busy && <Spinner className="h-3.5 w-3.5" />}Suggest limits</Button>
-        {plan && <div className="text-[13px] text-body" role="status">Based on {plan.basedOn}. {show(plan.limit)} to spend, {show(plan.save)} put aside.{plan.notes.map((n) => <p key={n} className="mt-1">{n}</p>)}</div>}
-      </div>
-      <div className="-mx-1 flex max-h-[42vh] flex-col gap-2 overflow-y-auto px-1 py-0.5">{field("total", "Whole month")}{state.categories.expense.map((c) => field(c, c))}</div>
-    </Form>
-  );
-}
-
 // ---------------------------------------------------------------- bills
 
 const EVERY: Record<string, string> = { once: "Only once", week: "Every week", "2 weeks": "Every 2 weeks", month: "Every month", year: "Every year" };
 
-function BillDialog({ id, start, onClose }: { id?: number; start?: { name: string; amount: number; category: string }; onClose: () => void }) {
-  const { state, act, plain } = useFinance();
+function BillDialog({ id, start, onClose }: { id?: number; start?: BillStart; onClose: () => void }) {
+  const { now: state, act, plain, show, today } = useFinance();
   const [old] = useState(() => state.bills.bills.find((b) => b.id === id));
   const from = old ?? start;
   const [kind, setKind] = useState<"expense" | "income">(old?.kind ?? "expense");
   const [name, setName] = useState(from?.name ?? "");
   const [amount, setAmount] = useState(from ? plain(from.amount) : "");
   const [every, setEvery] = useState(old?.every ?? "month");
-  const [due, setDue] = useState(old?.due ?? "");
+  const [due, setDue] = useState(old?.due ?? start?.due ?? "");
   const [category, setCategory] = useState(from?.category ?? "");
   const [own, setOwn] = useState("");
   async function save() {
     const body = { name, amount, every, kind, ...categoryBody(category, own) };
-    if (!old) return !!(await act("bill-add", { ...body, due }, `Added ${name.trim()}`));
+    if (!old) return !!(await act<{ counted: { amount: number; date: string }[]; bill: { due: string } }>("bill-add", { ...body, due }, (r) => ({
+      title: `Added ${name.trim()}`, body: r.counted.length ? `${r.counted.length === 1 ? `The ${show(r.counted[0].amount)} from ${dayName(r.counted[0].date)} counts` : `${r.counted.length} payments you wrote down count`} as paid. Next: ${dayName(r.bill.due)}.` : `Next: ${dayName(r.bill.due)}.`,
+    })));
     if (name === old.name && amount === plain(old.amount) && every === old.every && due === old.due && category === old.category) return true;
     // The day only if it changed: a bill due on the 31st stays one, also when February moved it to the 28th.
     return !!(await act("bill-change", { id: old.id, ...body, ...(due !== old.due ? { due } : {}) }, `Changed ${name.trim()}`));
@@ -214,8 +167,9 @@ function BillDialog({ id, start, onClose }: { id?: number; start?: { name: strin
       <Input id="l-name" label="Name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder={kind === "income" ? "Salary" : "Rent"} />
       <div className="grid grid-cols-2 gap-3">
         <Amount id="l-amount" label={`Amount (${state.currency})`} value={amount} onChange={setAmount} />
-        <Input id="l-due" label="Next day" type="date" value={due} onChange={(e) => setDue(e.target.value)} />
+        <Input id="l-due" label={old ? "Next day" : "A day it's due"} type="date" value={due} onChange={(e) => setDue(e.target.value)} />
       </div>
+      {!old && <p className="-mt-2 text-[13px] text-muted">{due && due <= today ? "If you already wrote this payment down, it counts as paid. Nothing is counted twice." : "Any day it was or will be due."}</p>}
       <Field id="l-every" label="How often"><select id="l-every" className={inputClass} value={every} onChange={(e) => setEvery(e.target.value)}>{state.every.map((e) => <option key={e} value={e}>{EVERY[e] ?? `Every ${e}`}</option>)}</select></Field>
       <CategoryField id="l-cat" kind={kind} value={category} own={own} onChange={setCategory} onOwn={setOwn} auto={!old} />
     </Form>
@@ -223,18 +177,27 @@ function BillDialog({ id, start, onClose }: { id?: number; start?: { name: strin
 }
 
 function PayDialog({ id, onClose }: { id: number; onClose: () => void }) {
-  const { state, act, plain } = useFinance();
+  const { now: state, act, plain, parse, show, today } = useFinance();
   const [bill] = useState(() => state.bills.bills.find((b) => b.id === id)!);
+  const [maybe] = useState(() => state.overview.due.find((d) => d.bill === id && d.first)?.maybe ?? []);
   const [amount, setAmount] = useState(plain(bill.amount));
-  const [date, setDate] = useState(today());
-  const income = bill.kind === "income";
+  const [date, setDate] = useState(bill.due < today ? bill.due : today); // late: you probably paid on time and forgot to write it down
+  const [keep, setKeep] = useState(false);
+  const income = bill.kind === "income", other = parse(amount) !== null && parse(amount) !== bill.amount && bill.every !== "once";
   return (
     <Form title={income ? `${bill.name} came in` : `${bill.name} is paid`} description={`Writes it down for the one due on ${shortDay(bill.due)}. No money is moved.`} submit="Write down" ready={!!amount.trim() && !!date} onClose={onClose}
-      onSave={async () => !!(await act("bill-pay", { id, amount, date }, `Wrote down ${bill.name}`))}>
+      onSave={async () => !!(await act<{ nextDue: string | null }>("bill-pay", { id, amount, date, keep: other && keep }, (r) => ({ title: `Wrote down ${bill.name}`, body: r.nextDue ? `Next: ${dayName(r.nextDue)}.` : undefined })))}>
+      {maybe.length > 0 && (
+        <div className="rounded-xl bg-subtle px-3.5 py-2.5">
+          <p className="text-[13px] text-muted">Is it one of these? Then it's already written down.</p>
+          <ul className="mt-1.5 grid gap-1.5">{maybe.map((m) => <li key={m.id} className="flex items-center justify-between gap-3"><span className="min-w-0 [overflow-wrap:anywhere]">{m.what}, {show(m.amount)}, {dayName(m.date)}</span><Button size="sm" onClick={async () => { if (await act("bill-match", { id, entry: m.id }, `${bill.name} is paid`)) onClose(); }}>That's it</Button></li>)}</ul>
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-3">
         <Amount id="p-amount" label={`Amount (${state.currency})`} value={amount} onChange={setAmount} />
-        <Input id="p-date" label="Day" type="date" max={today()} value={date} onChange={(e) => setDate(e.target.value)} />
+        <Input id="p-date" label={income ? "Day it came in" : "Day you paid"} type="date" max={today} value={date} onChange={(e) => setDate(e.target.value)} />
       </div>
+      {other && <label className="flex items-center gap-2.5"><input type="checkbox" className="h-4 w-4 accent-(--color-accent)" checked={keep} onChange={(e) => setKeep(e.target.checked)} />It's {show(parse(amount)!)} from now on</label>}
     </Form>
   );
 }
@@ -242,44 +205,97 @@ function PayDialog({ id, onClose }: { id: number; onClose: () => void }) {
 // ---------------------------------------------------------------- goals and people
 
 function GoalDialog({ id, onClose }: { id?: number; onClose: () => void }) {
-  const { state, act, plain } = useFinance();
+  const { now: state, act, plain, parse, show, today } = useFinance();
   const [old] = useState(() => state.overview.goals.find((g) => g.id === id));
   const [name, setName] = useState(old?.name ?? "");
   const [target, setTarget] = useState(old ? plain(old.target) : "");
+  const [way, setWay] = useState<"monthly" | "by">(old?.by ? "by" : "monthly");
   const [by, setBy] = useState(old?.by ?? "");
+  const [monthly, setMonthly] = useState(old?.monthly ? plain(old.monthly) : "");
+  const missing = (parse(target) ?? 0) - (old?.saved ?? 0), each = parse(monthly);
   async function save() {
-    if (!old) return !!(await act("goal-add", { name, target, by }, `Added ${name.trim()}`));
-    if (name === old.name && target === plain(old.target) && by === (old.by ?? "")) return true;
-    return !!(await act("goal-change", { id: old.id, name, target, ...(by !== old.by ? { by } : {}) }, `Changed ${name.trim()}`));
+    const plan = way === "by" ? { by } : { monthly };
+    if (!old) return !!(await act("goal-add", { name, target, ...plan }, `Added ${name.trim()}`));
+    const same = way === "by" ? by === (old.by ?? "") : !old.by && monthly === (old.monthly ? plain(old.monthly) : "");
+    if (name === old.name && target === plain(old.target) && same) return true;
+    return !!(await act("goal-change", { id: old.id, name, target, ...(same ? {} : plan) }, `Changed ${name.trim()}`));
   }
   return (
     <Form title={old ? "Change goal" : "Add a savings goal"} submit={old ? "Save" : "Add"} ready={!!name.trim() && !!target.trim()} onSave={save} onClose={onClose}
       left={old && <Button variant="danger" onClick={async () => { if (await act("delete", { what: "goals", ids: [old.id] }, `Deleted ${old.name}`)) onClose(); }}><Trash2 size={15} aria-hidden />Delete</Button>}>
       <Input id="g-name" label="Name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="New laptop" />
-      <div className="grid grid-cols-2 gap-3">
-        <Amount id="g-target" label={`Target (${state.currency})`} value={target} onChange={setTarget} />
-        <Input id="g-by" label="Until (optional)" type="date" value={by} onChange={(e) => setBy(e.target.value)} />
-      </div>
+      <Amount id="g-target" label={`How much (${state.currency})`} value={target} onChange={setTarget} />
+      <Choice label="Plan it by" value={way} onChange={setWay} options={[["monthly", "Amount per month"], ["by", "A date"]]} />
+      {way === "monthly" ? <Amount id="g-monthly" label="Put aside per month (optional)" value={monthly} onChange={setMonthly} hint={each && missing > 0 ? `${Math.ceil(missing / each)} month${missing > each ? "s" : ""} in all.` : "You can also try amounts on the Savings tab."} />
+        : <Input id="g-by" label="Until (optional)" type="date" min={today} value={by} onChange={(e) => setBy(e.target.value)} hint={old?.by && by === old.by && old.perMonth ? `${show(old.perMonth)} a month until then.` : "The amount per month follows from it."} />}
     </Form>
   );
 }
 
 function SaveDialog({ id, onClose }: { id: number; onClose: () => void }) {
-  const { state, act, show } = useFinance();
+  const { now: state, act, show } = useFinance();
   const [goal] = useState(() => state.overview.goals.find((g) => g.id === id)!);
   const [way, setWay] = useState<"in" | "out">("in");
   const [amount, setAmount] = useState("");
   return (
-    <Form title={goal.name} description={`${show(goal.saved)} of ${show(goal.target)} so far. This only writes it down: move the money yourself.`} submit="Save" ready={!!amount.trim()} onClose={onClose}
+    <Form title={goal.name} description={`${show(goal.saved)} of ${show(goal.target)} so far. This only keeps count: move the money yourself.`} submit="Save" ready={!!amount.trim()} onClose={onClose}
       onSave={async () => !!(await act("goal-save", { id, amount, take_out: way === "out" }, way === "in" ? `Put into ${goal.name}` : `Took from ${goal.name}`))}>
       {goal.saved > 0 && <Choice label="Direction" value={way} onChange={setWay} options={[["in", "Put in"], ["out", "Take out"]]} />}
-      <Amount id="s-amount" label={`Amount (${state.currency})`} value={amount} onChange={setAmount} hint={way === "in" && goal.perMonth ? `${show(goal.perMonth)} a month gets you there in time.` : undefined} />
+      <Amount id="s-amount" label={`Amount (${state.currency})`} value={amount} onChange={setAmount} hint={way === "in" && goal.toPut ? `${show(goal.toPut)} is still planned for this month.` : undefined} />
+    </Form>
+  );
+}
+
+function BuyDialog({ id, onClose }: { id: number; onClose: () => void }) {
+  const { now: state, act, plain, parse, show, today } = useFinance();
+  const [goal] = useState(() => state.overview.goals.find((g) => g.id === id)!);
+  const [amount, setAmount] = useState(plain(goal.target));
+  const [date, setDate] = useState(today);
+  const [category, setCategory] = useState("");
+  const [own, setOwn] = useState("");
+  const price = parse(amount) ?? 0, gap = goal.saved - price;
+  return (
+    <Form title={`You bought ${goal.name}`} description="Writes it down as spent, and pays it from the goal." submit="Write down" ready={!!amount.trim() && !!date && (category !== NEW || !!own.trim())} onClose={onClose}
+      onSave={async () => !!(await act("goal-buy", { id, amount, date, ...categoryBody(category, own) }, `${goal.name} is done`))}>
+      <div className="grid grid-cols-2 gap-3">
+        <Amount id="b-amount" label={`What it cost (${state.currency})`} value={amount} onChange={setAmount} />
+        <Input id="b-date" label="Day" type="date" max={today} value={date} onChange={(e) => setDate(e.target.value)} />
+      </div>
+      {price > 0 && <p className="-mt-2 text-[13px] text-muted">{gap >= 0 ? `All of it comes from the ${show(goal.saved)} you saved.${gap ? ` The other ${show(gap)} goes back into what you can spend this month.` : ""}` : `${show(goal.saved)} comes from the goal, and ${show(-gap)} from what you can spend this month.`}</p>}
+      <CategoryField id="b-cat" kind="expense" value={category} own={own} onChange={setCategory} onOwn={setOwn} auto />
+    </Form>
+  );
+}
+
+/** What really came in, for people who don't write every salary down. */
+function IncomeDialog({ month, onClose }: { month: string; onClose: () => void }) {
+  const { now: state, act, plain, today } = useFinance();
+  const current = month === state.now, o = state.overview;
+  const [amount, setAmount] = useState(current ? plain(o.pots.comesIn - (o.pots.fromBefore ?? 0) - (o.pots.fromGoals ?? 0)) : o.plan.income ? plain(o.plan.income) : "");
+  const [date, setDate] = useState(current ? today : "");
+  return (
+    <Form title={`What came in, in ${monthOnly(month)}?`} description="All of it together: salary, gifts, refunds. What you already wrote down is taken off." submit="Save" ready={!!amount.trim()} onClose={onClose}
+      onSave={async () => !!(await act("income", { amount, month, ...(date ? { date } : {}) }, `${monthName(month)} counts with what really came in`))}>
+      <Amount id="i-amount" label={`In all (${state.currency})`} value={amount} onChange={setAmount} />
+      {current && <Input id="i-date" label="Day it came in" type="date" min={`${month}-01`} max={today} value={date} onChange={(e) => setDate(e.target.value)} />}
+    </Form>
+  );
+}
+
+function LeftoverDialog({ way, onClose }: { way: "use" | "set"; onClose: () => void }) {
+  const { now: state, act, plain, show } = useFinance();
+  const total = state.overview.leftover.total, use = way === "use";
+  const [amount, setAmount] = useState(use ? "" : plain(total));
+  return (
+    <Form title={use ? "Use left-over money this month" : "How much do you really still have?"} description={use ? `You have ${show(total)} from earlier months. What you take is added to what you can spend this month.` : "Money from earlier months that isn't in a goal. The count goes on from here."} submit={use ? "Take it" : "Save"} ready={!!amount.trim()} onClose={onClose}
+      onSave={async () => !!(await act(use ? "leftover-use" : "leftover-set", { amount }, use ? "Added to what you can spend this month" : "Left-over money corrected"))}>
+      <Amount id="o-amount" label={`Amount (${state.currency})`} value={amount} onChange={setAmount} hint={use ? undefined : "0 if it's gone."} />
     </Form>
   );
 }
 
 function SettleDialog({ person, onClose }: { person: string; onClose: () => void }) {
-  const { state, act, plain } = useFinance();
+  const { now: state, act, plain } = useFinance();
   const [balance] = useState(() => state.overview.people.find((p) => p.person === person)?.balance ?? 0);
   const [amount, setAmount] = useState(plain(Math.abs(balance)));
   return (
@@ -287,6 +303,19 @@ function SettleDialog({ person, onClose }: { person: string; onClose: () => void
       onSave={async () => !!(await act("settle", { person, amount }, `Settled with ${person}`))}>
       <Amount id="t-amount" label={`Amount (${state.currency})`} value={amount} onChange={setAmount} />
     </Form>
+  );
+}
+
+/** Words to send yourself: nothing is sent from here. */
+function RemindDialog({ person, onClose }: { person: string; onClose: () => void }) {
+  const { now, show } = useFinance();
+  const [p] = useState(() => now.overview.people.find((x) => x.person === person));
+  const [text, setText] = useState(`Hey ${person}! Could you send me ${show(Math.abs(p?.balance ?? 0))}? It's from what we shared${p ? `, last on ${shortDay(p.last)}` : ""}. No rush. Thanks!`);
+  return (
+    <Dialog open onClose={onClose} title={`A reminder for ${person}`} description="Copy it into any chat. Nothing is sent from here."
+      footer={<><Button onClick={onClose}>Close</Button><CopyButton variant="primary" size="md" text={() => text} /></>}>
+      <textarea aria-label="Reminder" rows={4} value={text} onChange={(e) => setText(e.target.value)} className={cn(inputClass, "h-auto! resize-none py-2")} />
+    </Dialog>
   );
 }
 
@@ -319,7 +348,8 @@ const toBase64 = (file: File) => new Promise<string>((done, fail) => {
 interface How { categories: Record<string, string>; dayFirst?: boolean; plusIs?: "expense" | "income" }
 
 function StatementDialog({ onClose }: { onClose: () => void }) {
-  const { state, act, show } = useFinance();
+  const { now: state, act, show } = useFinance();
+  const [sorting, setSorting] = useState(false);
   const [file, setFile] = useState<{ name: string; data: string } | null>(null);
   const [how, setHow] = useState<How>({ categories: {} });
   const [seen, setSeen] = useState<StatementLook | null>(null);
@@ -338,7 +368,19 @@ function StatementDialog({ onClose }: { onClose: () => void }) {
     setBusy(false);
     if (!got) { if (first) setFile(null); setSeen(null); return; }
     setSeen(got);
+    if (first) void sort(f, got);
     setRows((old) => (first ? got.unplaced : [...old, ...got.unplaced.filter((u) => !old.some((o) => o.what === u.what && o.kind === u.kind))]));
+  }
+  /** Names the notebook doesn't know go to the assistant, without amounts. What you chose meanwhile wins. */
+  async function sort(f: NonNullable<typeof file>, got: StatementLook) {
+    const names = got.unplaced.filter((u) => u.kind === "expense").map((u) => u.what);
+    if (!names.length) return;
+    const mine = newest.current;
+    setSorting(true);
+    const found = await act<{ sorted: [string, string][] }>("ai-sort", { names });
+    if (newest.current < 0) return;
+    setSorting(false);
+    if (found?.sorted.length && newest.current === mine) await look(f, { categories: Object.fromEntries(found.sorted) });
   }
   async function pick(list: FileList | null) {
     const f = list?.[0];
@@ -350,7 +392,7 @@ function StatementDialog({ onClose }: { onClose: () => void }) {
   const save = async () => !!(await act("statement-save", { data: file!.data, id: seen!.id, ...how }, `Added ${seen!.new} payments`));
 
   return (
-    <Form title="Import a bank statement" description="A CSV file you downloaded from your bank's website. It is read on this PC, and account and card numbers are left out." submit={seen?.new ? `Add ${seen.new}` : "Add"} ready={!!seen?.new && !busy} onSave={save} onClose={onClose} width="max-w-2xl">
+    <Form title="Import a bank statement" description="A CSV file you downloaded from your bank's website. It is read on this PC, and account and card numbers are left out. Names it can't sort go to the assistant, without the amounts." submit={seen?.new ? `Add ${seen.new}` : "Add"} ready={!!seen?.new && !busy} onSave={save} onClose={onClose} width="max-w-2xl">
       <input ref={input} type="file" accept=".csv,.tsv,.txt,text/csv" className="hidden" aria-label="Statement file" onChange={(e) => { void pick(e.target.files); e.target.value = ""; }} />
       <button type="button" onClick={() => input.current?.click()} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void pick(e.dataTransfer.files); }}
         className="flex items-center justify-center gap-2.5 rounded-xl border border-dashed border-control px-4 py-5 hover:bg-subtle [overflow-wrap:anywhere]">
@@ -377,7 +419,7 @@ function StatementDialog({ onClose }: { onClose: () => void }) {
           {rows.length > 0 && (
             <div>
               <p className="font-medium">What are these?</p>
-              <p className="text-[13px] text-muted">Anything you leave goes into Other. Your choice is remembered for next time.</p>
+              <p className="text-[13px] text-muted" role="status">{sorting ? <span className="flex items-center gap-2"><Spinner className="h-3.5 w-3.5" />The assistant is sorting them. You can already choose.</span> : `${Object.keys(how.categories).length ? "Check the ones that are filled in. " : ""}Anything you leave goes into Other. Your choice is remembered for next time.`}</p>
               <ul className="mt-2 flex max-h-52 flex-col gap-2 overflow-y-auto pr-1">
                 {rows.map((u) => (
                   <li key={u.kind + u.what} className="flex items-center gap-3">

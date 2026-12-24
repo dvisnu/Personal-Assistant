@@ -39,6 +39,7 @@ if __name__ == "__main__":
         demo = Finance(Path(tmp), now=lambda: datetime(2026, 12, 20, 10), guess_currency=lambda: "INR")
         fill(demo)
         state = demo.state()
+        state["ai"]["lookDue"] = False  # no assistant in the demo
     state["first"] = state["now"]  # the demo has one month to show
     target = REPO / "web" / "src" / "api" / "finance-demo.json"
     target.write_text(json.dumps(state, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")

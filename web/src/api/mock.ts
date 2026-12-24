@@ -10,7 +10,7 @@ import financeDemo from "./finance-demo.json";
 import { SOULS } from "./souls";
 import type {
   AgentId, AgentInfo, ApprovalRequest, AssistantMessage, ChatSummary, DriveStatus, Citation,
-  FileContent, FileEntry, FileKind, FileReport, FinanceState, LatestRun, Message, RunEvent, SearchHit,
+  FileContent, FileEntry, FileKind, FileReport, FinanceMessage, FinanceState, LatestRun, Message, RunEvent, SearchHit,
   ModelInfo, ModelsState, SearchMode, TraceStep, TrashItem,
 } from "./types";
 
@@ -19,6 +19,7 @@ import type {
 const now = () => new Date();
 const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const demoTalk: FinanceMessage[] = [];
 const uid = (p: string) => `${p}_${Math.random().toString(36).slice(2, 10)}`;
 const SAMPLES_TIME = "2026-12-10T23:18:00";
 const SPIKE_TIME = "2026-12-11T15:10:00";
@@ -706,12 +707,16 @@ export const mockApi: Api = {
     disconnect: () => demoOnly(),
   },
   finance: { // made-up numbers from the real code (tests/make_finance_demo.py); nothing can be changed here
-    state: () => delay(financeDemo as unknown as FinanceState),
+    state: () => { const s = financeDemo as unknown as FinanceState; return delay({ ...s, ai: { ...s.ai, thread: [...demoTalk] } }); },
     find: (text) => {
       const entries = (financeDemo as unknown as FinanceState).entries.filter((e) => `${e.what} ${e.category}`.toLowerCase().includes(text.toLowerCase()));
       return delay({ entries, count: entries.length, spent: 0, income: 0 });
     },
-    act: () => Promise.reject(new ApiError("This is demo mode. Start the backend to keep your own numbers.", 503)),
+    act: <T,>(action: string, body: Record<string, unknown>) => {
+      if (action !== "ai-send") return Promise.reject(new ApiError("This is demo mode. Start the backend to keep your own numbers.", 503));
+      demoTalk.push({ id: demoTalk.length + 1, me: String(body.text) }, { id: demoTalk.length + 2, text: "In demo mode nobody is here to answer. In your own Argus, I'd write it down or look it up in your notebook." });
+      return delay({ busy: false, looking: false, lookError: null, thread: [...demoTalk] } as T);
+    },
   },
   agents: {
     list: () => delay(AGENTS),

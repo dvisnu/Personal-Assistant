@@ -118,6 +118,8 @@ export interface MoneyEntry {
   date: string; // YYYY-MM-DD
   category: string;
   what: string;
+  /** The bill this paid. */
+  billId?: number | null;
 }
 
 export interface CategorySpend {
@@ -128,11 +130,101 @@ export interface CategorySpend {
   percent: number | null;
   /** In a normal month. null: no full month yet. */
   usual: number | null;
+  /** What its bills cost more this month than their share per month: a bill every 2 months. `left` already counts it. */
+  extra?: number;
+  extraFor?: string[];
 }
 
-export interface DuePayment { bill: number; name: string; kind: "expense" | "income"; amount: number; category: string; every: string; due: string; days: number; /** The next one of this bill: the only one you can pay now. */ first: boolean }
-export interface Bill { id: number; name: string; kind: "expense" | "income"; amount: number; category: string; every: string; due: string; perYear: number }
-export interface Goal { id: number; name: string; target: number; saved: number; missing: number; by: string | null; perMonth: number | null; percent: number; late: boolean }
+export interface DuePayment { bill: number; name: string; kind: "expense" | "income"; amount: number; category: string; every: string; due: string; days: number; /** The next one of this bill: the only one you can pay now. */ first: boolean; /** Entries that could be its payment, under another name. */ maybe?: { id: number; what: string; amount: number; date: string }[] }
+export interface Bill { id: number; name: string; kind: "expense" | "income"; amount: number; category: string; every: string; due: string; perYear: number; lastPaid: string | null }
+export interface Goal { id: number; name: string; target: number; saved: number; missing: number; by: string | null; percent: number; late: boolean;
+  /** What you chose to put aside per month. null: there is a day instead, or no plan. */
+  monthly: number | null;
+  /** What it takes per month, from either. */
+  perMonth: number | null;
+  /** Put in this month so far, and what is still to do. */
+  put: number;
+  toPut: number;
+  /** YYYY-MM you get there. */
+  reached: string | null;
+}
+export interface DoneGoal { id: number; name: string; target: number; done: string }
+
+/** Where a month's money is. comesIn = spent + bills + savings + left + spare, always. */
+export interface Pots {
+  comesIn: number;
+  /** What it is based on. null: no income and no budget known yet. */
+  from: "income" | "budget" | null;
+  spent: number;
+  bills: number;
+  savings: number;
+  left: number;
+  /** Comes in, but isn't in the budget for the month: it has no job yet. */
+  spare: number;
+  /** If you go on like this. */
+  leftAtEnd: number | null;
+  /** In comesIn: left-over money you took into this month, and money taken out of goals. */
+  fromBefore?: number;
+  fromGoals?: number;
+}
+
+export interface BillStart { name: string; amount: number; category: string; due?: string }
+
+/** What a button of the assistant does. */
+export interface NoteAct {
+  label: string;
+  action?: string;
+  body?: Record<string, unknown>;
+  open?: "goal" | "bill" | "buy";
+  id?: number;
+  start?: BillStart;
+  go?: "overview" | "plan" | "savings" | "activity";
+  filter?: string;
+  text?: string;
+  suggest?: boolean;
+}
+
+export interface FinanceNote { id: string; title: string; text: string; rows: [string, number][]; act: NoteAct | null; tone: "bad" | "warn" | "info" | "good"; ai?: boolean }
+
+export interface FinanceMessage {
+  id: number;
+  at?: string;
+  /** What you wrote. Only this, or the rest. */
+  me?: string;
+  text?: string;
+  answer?: string;
+  error?: boolean;
+  entries?: (MoneyEntry & { gone?: boolean })[];
+  change?: number;
+  offers?: NoteAct[];
+  /** What it changed because you asked. */
+  done?: { text: string; action: string; change: number | null; undone?: boolean }[];
+  stopped?: boolean;
+}
+
+export interface FinanceProgress { busy: boolean; /** What it is doing. */ step?: string; looking: boolean; lookError: string | null; thread: FinanceMessage[] }
+
+export interface FinanceAi extends FinanceProgress {
+  notes: FinanceNote[];
+  summary?: string;
+  story: string;
+  writtenByAi?: boolean;
+  lookedAt?: string | null;
+  lookDue?: boolean;
+  unclear: { id: number; what: string; amount: number; date: string; guess: string[] }[];
+}
+
+export interface PlanSuggestion {
+  income: number;
+  incomeFrom: string;
+  save: number;
+  lines: { category: string; now: number; limit: number; usual: number | null; most: number | null; bills: number; type: "need" | "want"; why: string }[];
+  limit: number;
+  left: number | null;
+  basedOn: string;
+  notes: string[];
+  by: "assistant" | "notebook";
+}
 
 export interface MoneyOverview {
   month: string; // YYYY-MM
@@ -150,7 +242,20 @@ export interface MoneyOverview {
   /** What can still be spent after the bills to come and your goals. null: no income and no budget yet. */
   safe: { total: number; perDay: number; daysLeft: number; becauseOf: "income" | "budget"; billsToCome: number; forGoals: number; incomeToCome: number } | null;
   due: DuePayment[];
+  biggest: { id: number; what: string; amount: number; date: string; category: string }[];
   goals: Goal[];
+  plan: { income: number; save: number };
+  pots: Pots;
+  /** From earlier months, not in a goal yet. */
+  leftover: { total: number; /** Earlier months used more than came in, by this much. */ short: number; /** From before the months below. */ had: number; used: number; since: string | null;
+    months: { month: string; kept: number; /** Nobody wrote down what came in: the income of the plan counts. */ assumed: boolean }[] };
+  /** Goals you bought. */
+  finished: DoneGoal[];
+  /** Bills of earlier months nobody wrote down. They aren't counted. */
+  missed: { bill: number; name: string; kind: "expense" | "income"; amount: number; dates: string[] }[];
+  /** Expected this month, but not written down yet. */
+  incomeOpen?: number;
+  incomeAssumed: boolean;
   people: { person: string; balance: number; last: string }[]; // balance > 0: they owe you
   alerts: { tone: "bad" | "warn" | "info"; text: string }[];
 }
@@ -160,24 +265,17 @@ export interface FinanceState {
   currency: string | null;
   decimals: number;
   now: string;
+  today: string; // YYYY-MM-DD
   first: string; // the first month with something in it
   overview: MoneyOverview;
   entries: MoneyEntry[];
   bills: { bills: Bill[]; perYear: number; perMonth: number; maybe: { name: string; amount: number; category: string; times: number; last: string; perYear: number }[] };
-  trends: { month: string; spent: number; income: number }[];
+  trends: { month: string; spent: number; income: number; setAside: number }[];
+  /** Categories that are needs; the others are wants. */
+  needs: string[];
+  ai: FinanceAi;
   categories: { expense: string[]; income: string[] };
   every: string[];
-}
-
-export interface BudgetPlan {
-  income: number;
-  incomeFrom: string;
-  save: number;
-  categories: { category: string; limit: number; usual: number | null; type: "need" | "want" }[];
-  limit: number;
-  left: number | null;
-  basedOn: string;
-  notes: string[];
 }
 
 export interface StatementLook {

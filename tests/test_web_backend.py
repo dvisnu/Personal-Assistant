@@ -323,7 +323,7 @@ class FinanceTest(unittest.TestCase):
 
     def test_an_unknown_currency_is_asked_for(self):
         self.currency = None
-        self.assertEqual(self.client.get("/api/finance").json(), {"currency": None, "now": "2026-12"})
+        self.assertEqual(self.client.get("/api/finance").json(), {"currency": None, "now": "2026-12", "today": "2026-12-20"})
         self.do("currency", currency="eur")
         self.assertEqual(self.client.get("/api/finance").json()["currency"], "EUR")
 

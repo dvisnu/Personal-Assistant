@@ -46,8 +46,8 @@ cohere = importlib.import_module("knowledge_base.cohere")
 gws = importlib.import_module("drive_plugin.gws")
 layout = importlib.import_module("drive_plugin.layout")
 ledger = importlib.import_module("aws_costs.ledger")  # every AWS call, for the costs on the Models page
-finance_money, finance_book, finance_reports, finance_statement, finance_export = (
-    importlib.import_module(f"finance_core.{name}") for name in ("money", "book", "reports", "statement", "export"))
+finance_money, finance_book, finance_reports, finance_insights, finance_statement, finance_export = (
+    importlib.import_module(f"finance_core.{name}") for name in ("money", "book", "reports", "insights", "statement", "export"))
 registry = importlib.import_module("argus_models.registry")  # which model each agent uses
 
 

@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -46,10 +47,10 @@ class ModelsError(RuntimeError):
 
 # ---------------------------------------------------------------- one tiny request per model
 
-def _post(url: str, headers: dict, body: dict) -> dict:
+def _post(url: str, headers: dict, body: dict, timeout: float = TEST_TIMEOUT) -> dict:
     request = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), method="POST",
                                      headers={"Content-Type": "application/json", **headers})
-    with urllib.request.urlopen(request, timeout=TEST_TIMEOUT) as response:
+    with urllib.request.urlopen(request, timeout=timeout) as response:
         return json.loads(response.read().decode("utf-8"))
 
 
@@ -100,6 +101,37 @@ def ask_chat(model: dict, key: str, region: str) -> Optional[dict]:
     if not ok:
         raise RuntimeError("It answered, but not with a message")
     return None
+
+
+CHAT_TIMEOUT = 120
+CHAT_TOKENS = 6000  # room to think as well: some models count that too
+
+
+def chat(model: dict, key: str, region: str, system: str, messages: list[dict]) -> tuple[str, Optional[dict]]:
+    """One answer from a model, without any tools. messages: [{"role": "user" or "assistant", "text": ...}].
+    Returns (what it wrote, the tokens AWS counted or None)."""
+    r, used = registry.route(model, region), None
+    if model["provider"] == "bedrock":
+        data = _post(f"{r['base_url']}/model/{urllib.parse.quote(r['model'], safe='')}/converse", {"Authorization": f"Bearer {key}"},
+                     {"system": [{"text": system}], "messages": [{"role": m["role"], "content": [{"text": m["text"]}]} for m in messages],
+                      "inferenceConfig": {"maxTokens": CHAT_TOKENS}}, CHAT_TIMEOUT)
+        parts = ((data.get("output") or {}).get("message") or {}).get("content") or []
+        text = "".join(p.get("text") or "" for p in parts)  # what it thought is under another name
+        counted = data.get("usage")
+        used = {"input_tokens": counted.get("inputTokens"), "output_tokens": counted.get("outputTokens"),
+                "cache_read_tokens": counted.get("cacheReadInputTokens"), "cache_write_tokens": counted.get("cacheWriteInputTokens")} if counted else None
+    elif model["provider"] == "gemini":
+        data = _post(f"{r['base_url']}/models/{r['model']}:generateContent", {"x-goog-api-key": key},
+                     {"systemInstruction": {"parts": [{"text": system}]}, "generationConfig": {"maxOutputTokens": CHAT_TOKENS, "responseMimeType": "application/json"},
+                      "contents": [{"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["text"]}]} for m in messages]}, CHAT_TIMEOUT)
+        parts = (((data.get("candidates") or [{}])[0]).get("content") or {}).get("parts") or []
+        text = "".join(p.get("text") or "" for p in parts if not p.get("thought"))
+    else:
+        data = _post(f"{r['base_url']}/chat/completions", {"Authorization": f"Bearer {key}"},
+                     {"model": r["model"], "max_tokens": CHAT_TOKENS,
+                      "messages": [{"role": "system", "content": system}] + [{"role": m["role"], "content": m["text"]} for m in messages]}, CHAT_TIMEOUT)
+        text = (((data.get("choices") or [{}])[0]).get("message") or {}).get("content") or ""
+    return text, used
 
 
 def make_embedder(model: dict, key: str, region: str):
@@ -235,6 +267,47 @@ class Models:
                 "providers": [{"id": i, "label": p["label"], "about": p["about"], "keyPage": p["key_page"], "connected": ready[i]}
                               for i, p in cat["providers"].items()],
                 "region": region, "regions": cat["regions"]}
+
+    # ---- asking the model an agent uses, for a page of this app
+
+    def name_of(self, agent: str) -> Optional[str]:
+        """"Claude Haiku 4.5, AWS Bedrock", or None if nothing is picked."""
+        ids = self._chosen(FOLDERS[agent], registry.choices(self.choices_path))
+        if not ids:
+            return None
+        m = registry.find("chat", ids[0])
+        return f"{m['name']}, {registry.catalog()['providers'][m['provider']]['label']}"
+
+    @staticmethod
+    def _patient(call: Callable, waits=(1.5, 4)):
+        """Asks again after a moment if the provider only says "too many requests" or "busy"."""
+        for wait in (*waits, None):
+            try:
+                return call()
+            except urllib.error.HTTPError as exc:
+                if exc.code not in (429, 503) or wait is None:
+                    raise
+                time.sleep(wait)
+
+    def ask(self, agent: str, system: str, messages: list[dict]) -> str:
+        """One answer from the agent's model, or from its backups if that one doesn't answer. No tools, no Hermes."""
+        folder, region, why = FOLDERS[agent], self._region(), []
+        for i in self._chosen(folder, registry.choices(self.choices_path)):
+            m = registry.find("chat", i)
+            key = self._key(m["provider"], folder)
+            if not key:
+                continue
+            try:
+                text, used = self._patient(lambda: chat(m, key, region, system, messages))
+            except Exception as exc:
+                why.append(f"{m['name']}: {_reason(exc)}")
+                continue
+            if m["provider"] == "bedrock":
+                self.costs.record(m["model"], region, agent, used)
+            if text.strip():
+                return text
+            why.append(f"{m['name']}: it answered with nothing")
+        raise ModelsError("No model answered. " + (" ".join(why) if why else "Pick one for this agent on the Models page."))
 
     # ---- choosing
 

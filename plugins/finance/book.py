@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import threading
 from contextlib import contextmanager
 from datetime import date, datetime
 from pathlib import Path
@@ -29,24 +30,28 @@ NEEDS = {"Groceries", "Housing", "Utilities", "Phone & internet", "Transport", "
 KINDS = ("expense", "income", "transfer")  # transfer = between your own accounts: not spending
 TRANSFER = "Own accounts"
 ALL = "*"  # the budget for the whole month
+EARN, SAVE = "=", "+"  # kept like limits, because they count from a month on too: what normally comes in, and what to put aside
+WHOLE = (ALL, EARN, SAVE)  # not categories
+NAMED = {ALL: (ALL, "total", "all", "overall", "whole month"), EARN: (EARN, "income"), SAVE: (SAVE, "put aside", "set aside")}
 EVERY = {"once": 0, "week": 7, "2 weeks": 14, "month": 1, "2 months": 2, "3 months": 3, "6 months": 6, "year": 12}
 MAX_ITEMS = 50
 
 # Words that say what something was, for statements and quick notes. What you correct yourself always wins.
 HINTS = {
-    "Groceries": "grocery groceries supermarket bigbasket blinkit zepto dmart instamart kirana tesco lidl aldi walmart costco vegetables milk fruit",
-    "Eating out": "swiggy zomato restaurant cafe coffee starbucks lunch dinner breakfast pizza dominos mcdonalds kfc burger tea snacks canteen biryani ubereats doordash deliveroo",
+    "Groceries": "grocery groceries supermarket bigbasket blinkit zepto dmart instamart kirana tesco lidl aldi walmart costco vegetables milk fruit fruits eggs bread rice chicken",
+    "Eating out": "swiggy zomato restaurant cafe coffee starbucks lunch dinner breakfast pizza dominos mcdonalds kfc burger tea snacks canteen biryani dosa juice icecream restaurant bakery ubereats doordash deliveroo",
     "Transport": "uber ola rapido auto taxi cab bus metro train petrol fuel diesel parking toll fastag lyft shell",
     "Housing": "rent hostel mortgage landlord",
-    "Utilities": "electricity water gas bescom broadband",
-    "Phone & internet": "airtel jio vodafone recharge internet wifi mobile",
+    "Utilities": "electricity electric power water gas bescom",
+    "Phone & internet": "airtel jio vodafone recharge internet wifi mobile broadband phone",
     "Subscriptions": "netflix spotify prime hotstar youtube icloud chatgpt claude disney subscription",
-    "Shopping": "amazon flipkart myntra ajio ikea clothes shoes meesho decathlon",
+    "Shopping": "headphones earphones laptop camera watch bag backpack amazon flipkart myntra ajio ikea clothes shoes dress shirt jeans kurta saree utensils furniture meesho decathlon",
     "Health": "pharmacy medicine doctor hospital apollo medplus dentist gym clinic",
-    "Education": "tuition college school course udemy coursera books exam",
+    "Education": "tuition college school course udemy coursera books exam stationery",
     "Entertainment": "movie cinema pvr inox bookmyshow concert steam game",
     "Travel": "hotel flight airbnb irctc makemytrip indigo booking hostelworld",
-    "Personal care": "salon haircut barber",
+    "Personal care": "salon haircut barber shampoo soap",
+    "Gifts": "gift gifts present",
     "Fees & taxes": "fee fees charges tax penalty",
 }
 SALARY = {"Salary": "salary payroll wages", "Refund": "refund cashback reversal", "Interest": "interest", "Allowance": "allowance pocket"}
@@ -55,20 +60,49 @@ TABLES = {  # table -> its key
     "entries": "id", "budgets": "id", "bills": "id", "goals": "id", "moves": "id", "people": "id", "rules": "word", "settings": "name"}
 SCHEMA = """
 CREATE TABLE entries (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, amount INTEGER NOT NULL, paid INTEGER, date TEXT NOT NULL,
-  category TEXT NOT NULL, what TEXT NOT NULL, bill_id INTEGER, source TEXT NOT NULL, created TEXT NOT NULL);
+  category TEXT NOT NULL, what TEXT NOT NULL, bill_id INTEGER, source TEXT NOT NULL, created TEXT NOT NULL, due TEXT);
 CREATE INDEX by_date ON entries(date);
 CREATE TABLE budgets (id TEXT PRIMARY KEY, category TEXT NOT NULL, month TEXT NOT NULL, amount INTEGER NOT NULL);
 CREATE TABLE bills (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, kind TEXT NOT NULL, amount INTEGER NOT NULL, category TEXT NOT NULL,
   every TEXT NOT NULL, due TEXT NOT NULL, anchor INTEGER NOT NULL, active INTEGER NOT NULL);
-CREATE TABLE goals (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, target INTEGER NOT NULL, by TEXT);
+CREATE TABLE goals (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, target INTEGER NOT NULL, by TEXT, monthly INTEGER, done TEXT);
 CREATE TABLE moves (id INTEGER PRIMARY KEY AUTOINCREMENT, goal_id INTEGER NOT NULL, amount INTEGER NOT NULL, date TEXT NOT NULL);
 CREATE TABLE people (id INTEGER PRIMARY KEY AUTOINCREMENT, person TEXT NOT NULL, amount INTEGER NOT NULL, date TEXT NOT NULL, what TEXT NOT NULL,
   entry_id INTEGER);
 CREATE TABLE rules (word TEXT PRIMARY KEY, category TEXT NOT NULL);
 CREATE TABLE settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE changes (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, label TEXT NOT NULL, rows TEXT NOT NULL, undone INTEGER NOT NULL DEFAULT 0);
-PRAGMA user_version = 1;
+PRAGMA user_version = 3;
 """
+NEWER = {1: ("ALTER TABLE goals ADD COLUMN monthly INTEGER",),  # what a notebook of that version still needs
+         2: ("ALTER TABLE entries ADD COLUMN due TEXT", "ALTER TABLE goals ADD COLUMN done TEXT")}  # due: the day of the bill it paid
+VERSION = 3
+
+EARLY = {"week": 3, "2 weeks": 6}  # so many days before its day a payment still counts for that bill, else 10
+LATE = 45  # and so many days after it
+STILL_OPEN = 14  # a bill from an earlier month counts as "still to pay" for so many days. After that we ask what happened
+SPARSE = {"Refund", "Interest"}  # comes on top of what normally comes in
+
+
+def on_top(planned: int, sparse: int, other: int) -> int:
+    """What of a month's income is extra. A small "Other income" is a gift; one that is half the plan or more is the salary itself."""
+    return sparse + (other if other * 2 < planned else 0)
+
+
+# Words that say nothing about which bill it is
+FILLER = set("bill bills payment paid pay pays my our the a an for of to on in this last month months monthly every rs inr due new "
+             "jan feb mar apr may jun jul aug sep sept oct nov dec january february march april june july august september october november december".split())
+
+
+def _key(text: str) -> list[str]:
+    all_ = money.words(text).split()
+    return [w for w in all_ if w not in FILLER] or all_
+
+
+def _alike(a: str, b: str) -> bool:
+    """electric and electricity are the same word here."""
+    n = min(len(a), len(b))
+    return a == b or n >= 5 and a[:n] == b[:n]
 
 
 def _named(options, name: str) -> Optional[str]:
@@ -108,6 +142,7 @@ class Book:
     def __init__(self, root: Path, now: Callable[[], datetime] = datetime.now, guess_currency: Callable[[], Optional[str]] = money.windows_currency):
         """root: the storage folder. The file is made at the first use."""
         self.root, self.path, self.now, self.guess_currency = Path(root), Path(root) / FOLDER / FILE, now, guess_currency
+        self._here = threading.local()  # the connection of reading(), per thread
 
     @property
     def today(self) -> date:
@@ -125,6 +160,15 @@ class Book:
                     for statement in SCHEMA.split(";"):
                         con.execute(statement)
                 con.execute("COMMIT")
+            if con.execute("PRAGMA user_version").fetchone()[0] < VERSION:
+                con.execute("BEGIN IMMEDIATE")
+                for old in range(con.execute("PRAGMA user_version").fetchone()[0], VERSION):
+                    for statement in NEWER[old]:
+                        con.execute(statement)
+                    if old == 2:
+                        self._heal(con)
+                    con.execute(f"PRAGMA user_version = {old + 1}")
+                con.execute("COMMIT")
             con.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             yield con
             con.execute("COMMIT")
@@ -135,7 +179,23 @@ class Book:
         finally:
             con.close()
 
+    @contextmanager
+    def reading(self):
+        """Everything read inside comes from the same moment, over one connection. Don't write inside."""
+        if getattr(self._here, "con", None):
+            yield
+            return
+        with self._open() as con:
+            self._here.con = con
+            try:
+                yield
+            finally:
+                self._here.con = None
+
     def rows(self, sql: str, *args) -> list[dict]:
+        con = getattr(self._here, "con", None)
+        if con:
+            return [dict(r) for r in con.execute(sql, args)]
         with self._open() as con:
             return [dict(r) for r in con.execute(sql, args)]
 
@@ -173,6 +233,22 @@ class Book:
             con.execute("INSERT OR REPLACE INTO settings VALUES ('currency', ?)", (code,))
         return {"currency": code}
 
+    def note(self, name: str, default=None):
+        """Something the page keeps for itself (what the assistant noticed). Not part of your money, so undo leaves it alone."""
+        saved = self.rows("SELECT value FROM settings WHERE name=?", name)
+        return json.loads(saved[0]["value"]) if saved else default
+
+    def keep(self, name: str, value) -> None:
+        if name == "currency":
+            raise ValueError("use set_currency")
+        with self._open(write=True) as con:
+            con.execute("INSERT OR REPLACE INTO settings VALUES (?, ?)", (name, json.dumps(value, ensure_ascii=False)))
+
+    def newest_change(self) -> int:
+        """Goes up with every change, also with an undo."""
+        found = self.rows("SELECT COALESCE(MAX(id), 0) AS a, COALESCE(SUM(undone), 0) AS b FROM changes")[0]
+        return found["a"] * 1000 + found["b"]
+
     def show(self, minor: int) -> str:
         return money.show(minor, self.currency())
 
@@ -184,13 +260,13 @@ class Book:
         known = list(EXPENSE if kind == "expense" else INCOME)
         own = self.rows("SELECT DISTINCT category FROM entries WHERE kind=? UNION SELECT DISTINCT category FROM bills WHERE kind=? ORDER BY 1", kind, kind)
         if kind == "expense":
-            own += self.rows("SELECT DISTINCT category FROM budgets WHERE category != ?", ALL)
+            own += self.rows("SELECT DISTINCT category FROM budgets WHERE category NOT IN (?,?,?)", *WHOLE)
         return known + sorted({r["category"] for r in own} - set(known))
 
     def category(self, kind: str, name, new: bool = False) -> str:
         text = money.clean(name, "category", 40)
         found = _named(self.categories(kind), text)
-        if found or (new and text and text != ALL):
+        if found or (new and text and text not in WHOLE):
             return found or text[:1].upper() + text[1:]
         raise ValueError(f"there is no category '{text}'. Use one of: {', '.join(self.categories(kind))}. Or, if the user asked for a new one, say new_category: true")
 
@@ -231,7 +307,7 @@ class Book:
         given = item.get("category")
         category = TRANSFER if kind == "transfer" else self.category(kind, given, bool(item.get("new_category"))) if given else self.guess(what, kind) or ("Other" if kind == "expense" else "Other income")
         row = {"kind": kind, "amount": amount, "paid": None, "date": when.isoformat(), "category": category, "what": what or category,
-               "bill_id": None, "source": str(item.get("source") or "chat")}
+               "bill_id": None, "due": None, "source": str(item.get("source") or "chat")}
         debts: list[tuple[str, int]] = []
         others = item.get("split_with") or []
         others = [others] if isinstance(others, str) else others
@@ -266,27 +342,92 @@ class Book:
         known = [r["person"] for r in self.rows("SELECT DISTINCT person FROM people")]
         return _named(known, text) or text[:1].upper() + text[1:]
 
-    def link(self, planned: list[dict]) -> None:
-        """Finds the bill an entry pays: its name is in the text, about that amount, due around that day. One entry per bill."""
-        open_bills = self.bills()
-        for p in planned:
-            row = p["row"]
-            have = set(money.words(f"{row['what']} {p.get('text', '')}").split())
-            for b in open_bills:
-                name = set(money.words(b["name"]).split())
-                near = abs((date.fromisoformat(b["due"]) - date.fromisoformat(row["date"])).days) <= 10
-                if name and name <= have and b["kind"] == row["kind"] and near and abs(b["amount"] - row["amount"]) * 4 <= b["amount"]:
-                    p["bill"] = b
-                    row["bill_id"] = b["id"]
-                    open_bills.remove(b)
+    @staticmethod
+    def names_it(bill: dict, row: dict, text: str = "") -> bool:
+        """Is this entry a payment of that bill, going by its words and amount? "Rent" and "paid my house rent for dec" are."""
+        if bill["kind"] != row["kind"]:
+            return False
+        name, said = _key(bill["name"]), _key(row["what"])
+        more = said + (_key(text) if text else [])
+        all_in = lambda a, b: bool(a) and all(any(_alike(x, y) for y in b) for x in a)
+        low, high = sorted((bill["amount"], row["paid"] or row["amount"]))
+        if all_in(name, said) and all_in(said, name):  # the same words: the amount may differ, like electricity does
+            return high * 2 <= low * 5
+        return (all_in(name, more) or all_in(said, name)) and (high - low) * 4 <= bill["amount"]
+
+    def slot(self, bill: dict, day: date, back: bool = False) -> Optional[date]:
+        """The due day a payment on `day` is for: the last one until then, or one that is nearly there.
+        back: also days before the one that is due next."""
+        until, due, found = date.fromordinal(day.toordinal() + EARLY.get(bill["every"], 10)), date.fromisoformat(bill["due"]), None
+        if due <= until:
+            found = self.dates(bill, until)[-1]
+        elif back and bill["every"] != "once":
+            for n in range(1, 600):
+                d = date.fromordinal(due.toordinal() - n * EVERY[bill["every"]]) if "week" in bill["every"] else money.months_later(due, -n * EVERY[bill["every"]], bill["anchor"])
+                if d <= until:
+                    found = d
                     break
+        return found if found and (day - found).days <= LATE else None
+
+    def link(self, planned: list[dict]) -> None:
+        """Finds the bill an entry pays. One entry per due day. Earlier days nobody wrote down are passed over."""
+        open_bills = {b["id"]: b for b in self.bills()}
+        for p in sorted(planned, key=lambda p: p["row"]["date"]):
+            row = p["row"]
+            for b in open_bills.values():
+                due = self.slot(b, date.fromisoformat(row["date"])) if b["active"] and self.names_it(b, row, p.get("text", "")) else None
+                if due:
+                    p["bill"] = b
+                    row.update(bill_id=b["id"], due=due.isoformat())
+                    b.update(self._after(b, due))  # the next payment in this list is for the next day
+                    break
+
+    def paid_before(self, row: dict) -> Optional[dict]:
+        """An entry that already paid the same bill around that day."""
+        day = date.fromisoformat(row["date"])
+        for b in self.rows("SELECT * FROM bills WHERE kind=?", row["kind"]):
+            if self.names_it(b, row):
+                for e in self.rows("SELECT * FROM entries WHERE bill_id=? ORDER BY date DESC LIMIT 3", b["id"]):
+                    if abs((date.fromisoformat(e["date"]) - day).days) <= EARLY.get(b["every"], 10):
+                        return e
+        return None
+
+    def adopt(self, bill: dict, entries: list[dict]) -> list[tuple[dict, date]]:
+        """Entries written down before the bill was: (entry, the due day it paid). bill["due"] moves on past them."""
+        taken: dict[date, dict] = {}
+        for e in entries:
+            day = date.fromisoformat(e["date"])
+            due = self.slot(bill, day, back=True) if e["bill_id"] is None and self.names_it(bill, e) else None
+            if due and (due not in taken or abs((day - due).days) < abs((date.fromisoformat(taken[due]["date"]) - due).days)):
+                taken[due] = e
+        out = [(e, due) for due, e in sorted(taken.items())]
+        while out and bill["active"] and date.fromisoformat(bill["due"]) in taken:
+            bill.update(self._after(bill))
+        if out and bill["active"] and out[-1][1] > date.fromisoformat(bill["due"]):
+            bill.update(self._after(bill, out[-1][1]))
+        return out
+
+    def _heal(self, con) -> None:
+        """Version 2 counted a bill as unpaid if its payment was written down before the bill was."""
+        entries = [dict(r) for r in con.execute("SELECT * FROM entries WHERE bill_id IS NULL")]
+        for row in con.execute("SELECT * FROM bills WHERE active=1").fetchall():
+            bill = dict(row)
+            if bill["every"] == "once":
+                continue
+            found = self.adopt(bill, entries)
+            for e, due in found:
+                con.execute("UPDATE entries SET bill_id=?, due=? WHERE id=?", (bill["id"], due.isoformat(), e["id"]))
+                e["bill_id"] = bill["id"]
+            if found:
+                category = found[-1][0]["category"] if bill["category"] == "Other" else bill["category"]
+                con.execute("UPDATE bills SET due=?, active=?, category=? WHERE id=?", (bill["due"], bill["active"], category, bill["id"]))
 
     def _write(self, c: _Change, planned: list[dict]) -> list[dict]:
         out = []
         for p in planned:
             row, bill = {**p["row"], "created": self.now().isoformat(timespec="seconds")}, p.get("bill")
             if bill:
-                c.put("bills", {"id": bill["id"], **self._after(bill)})
+                c.put("bills", {"id": bill["id"], "due": bill["due"], "active": bill["active"]})
             key = c.put("entries", row)
             for name, amount in p.get("debts", []):
                 c.put("people", {"person": name, "amount": amount, "date": row["date"], "what": row["what"], "entry_id": key})
@@ -307,6 +448,7 @@ class Book:
         same = [p["row"] for p in planned if self.rows("SELECT 1 FROM entries WHERE date=? AND kind=? AND amount=? AND lower(what)=lower(?)",
                                                        p["row"]["date"], p["row"]["kind"], p["row"]["amount"], p["row"]["what"])]
         self.link(planned)
+        same += [r for p in planned if not p.get("bill") and p["row"] not in same and (r := self.paid_before(p["row"]))]
         first = planned[0]["row"]
         label = f"{first['what']}, {self.show(first['amount'])}" + (f" and {len(planned) - 1} more" if len(planned) > 1 else "")
         change, entries = self._change(f"Added {label}", lambda c: self._write(c, planned))
@@ -371,7 +513,10 @@ class Book:
             new.append(after)
 
         def work(c: _Change):
-            for r in new:
+            for old, r in zip(rows, new):
+                if r["kind"] != old["kind"] and r["bill_id"]:
+                    self._unpay(c, old)
+                    r.update(bill_id=None, due=None)
                 c.put("entries", r)
                 word = money.words(r["what"])
                 if "category" in fields and r["kind"] != "transfer" and word and word != money.words(r["category"]):
@@ -387,7 +532,9 @@ class Book:
         rows = self.get(what, ids)
 
         def work(c: _Change):
-            for r in rows:
+            for r in sorted(rows, key=lambda r: r.get("date") or "", reverse=True):
+                if what == "entries" and r["bill_id"]:
+                    self._unpay(c, r)
                 for table, link in {"entries": [("people", "entry_id")], "goals": [("moves", "goal_id")]}.get(what, []):
                     for child in c.con.execute(f"SELECT id FROM {table} WHERE {link}=?", (r["id"],)).fetchall():
                         c.drop(table, child["id"])
@@ -395,6 +542,16 @@ class Book:
         name = rows[0].get("what") or rows[0].get("name")
         change, _ = self._change(f"Deleted {name}" + (f" and {len(rows) - 1} more" if len(rows) > 1 else ""), work)
         return {"change": change, "deleted": rows}
+
+    def _unpay(self, c: _Change, entry: dict) -> None:
+        """The payment is gone, so its bill is due again. Not if a later one is already paid."""
+        bill = c._row("bills", entry["bill_id"])
+        if not bill:
+            return
+        slot = date.fromisoformat(entry["due"]) if entry["due"] else self.slot(bill, date.fromisoformat(entry["date"]), back=True)
+        after = self._after(bill, slot) if slot else None
+        if after and (after.get("due") == bill["due"] if bill["active"] else not after["active"]):
+            c.put("bills", {"id": bill["id"], "due": slot.isoformat(), "active": 1})
 
     def find(self, start: str = "", end: str = "", category: str = "", text: str = "", kind: str = "", limit: int = 50) -> dict:
         where, args = ["1=1"], []
@@ -422,12 +579,13 @@ class Book:
         return {c: a for c, a in out.items() if a > 0}
 
     def set_budgets(self, limits: list, month: Optional[str] = None) -> dict:
-        """[{category, amount}], amount 0 = no limit. category '*' or 'total' = the whole month. Earlier months keep theirs."""
+        """[{category, amount}], amount 0 = no limit. Earlier months keep theirs.
+        category 'total' = the whole month, 'income' = what normally comes in, 'put aside' = what to save (see NAMED)."""
         month = money.month(month, self.today)
         rows = []
         for item in limits if isinstance(limits, list) else [limits]:
             name = str((item or {}).get("category") or "").strip()
-            category = ALL if name.lower() in (ALL, "total", "all", "overall", "whole month") else self.category("expense", name, bool(item.get("new_category")))
+            category = next((k for k, names in NAMED.items() if name.lower() in names), None) or self.category("expense", name, bool(item.get("new_category")))
             rows.append({"id": f"{month}|{category}", "category": category, "month": month, "amount": money.parse(item.get("amount"), self.currency(), zero=True)})
         if not rows:
             raise ValueError("budgets are missing")
@@ -449,15 +607,33 @@ class Book:
             return date.fromordinal(due.toordinal() + EVERY[every])
         return money.months_later(due, EVERY[every], bill["anchor"])
 
-    def _after(self, bill: dict) -> dict:
-        """The bill once this one is paid or skipped."""
-        due = self.next(bill, date.fromisoformat(bill["due"]))
-        return {"due": due.isoformat()} if due else {"active": 0}
+    def _after(self, bill: dict, paid: Optional[date] = None) -> dict:
+        """The bill once the one due on `paid` (the next one, if not given) is paid or skipped."""
+        due = self.next(bill, paid or date.fromisoformat(bill["due"]))
+        return {"due": due.isoformat(), "active": 1} if due else {"due": bill["due"], "active": 0}
+
+    def open_dates(self, bill: dict, end: date) -> tuple[list[date], list[date]]:
+        """(days from earlier months nobody wrote down, days still to pay until `end`)."""
+        first = date(self.today.year, self.today.month, 1)
+        gone = lambda d: d < first and (self.today - d).days > STILL_OPEN
+        days = self.dates(bill, max(end, self.today))
+        return [d for d in days if gone(d)], [d for d in days if not gone(d) and d <= end]
+
+    def might_be(self, bill: dict, due: date) -> list[dict]:
+        """Entries that could be this bill under another name: "BESCOM 1,980" for the electric bill."""
+        near = self.rows("SELECT * FROM entries WHERE bill_id IS NULL AND kind=? AND date BETWEEN ? AND ? ORDER BY date DESC", bill["kind"],
+                         date.fromordinal(due.toordinal() - 10).isoformat(), date.fromordinal(due.toordinal() + 25).isoformat())
+        said = self.note("not_a_payment", [])
+        def fits(e):  # electricity is different every time, a gym isn't
+            low, high = sorted((e["amount"], bill["amount"]))
+            return low == high or e["category"] == bill["category"] != "Other" and (high * 2 <= low * 5 if bill["category"] == "Utilities" else (high - low) * 5 <= bill["amount"] * 2)
+        return [e for e in near if self.slot(bill, date.fromisoformat(e["date"])) == due and f"{bill['id']}:{e['id']}" not in said
+                and fits(e)][:3]
 
     def dates(self, bill: dict, end: date) -> list[date]:
         """Every day it is due, from the next one until `end`."""
         out, due = [], date.fromisoformat(bill["due"])
-        while due and due <= end and len(out) < 100:
+        while due and due <= end and len(out) < 600:
             out.append(due)
             due = self.next(bill, due)
         return out
@@ -478,8 +654,21 @@ class Book:
         category = self.category(kind, item["category"], bool(item.get("new_category"))) if item.get("category") else self.guess(name, kind) or ("Other" if kind == "expense" else "Other income")
         row = {"name": name, "kind": kind, "amount": money.parse(item.get("amount"), self.currency()), "category": category, "every": every,
                "due": due.isoformat(), "anchor": due.day, "active": 1}
-        change, key = self._change(f"Added the bill {name}", lambda c: c.put("bills", row))
-        return {"change": change, "bill": {"id": key, **row}}
+        # You may have written the payment down before you made it a bill: then that one is paid.
+        since = date.fromordinal(self.today.toordinal() - 400).isoformat()
+        found = [] if every == "once" and due >= self.today else self.adopt(row, self.rows("SELECT * FROM entries WHERE bill_id IS NULL AND kind=? AND date >= ? ORDER BY date", kind, since))
+        if not row["active"]:
+            raise ValueError(f"'{name}' is already written down on {found[-1][0]['date']}: it doesn't have to be paid again")
+        if found and row["category"].startswith("Other") and not item.get("category"):
+            row["category"] = found[-1][0]["category"]
+
+        def work(c: _Change):
+            key = c.put("bills", row)
+            for e, paid in found:
+                c.put("entries", {"id": e["id"], "bill_id": key, "due": paid.isoformat()})
+            return key
+        change, key = self._change(f"Added the bill {name}", work)
+        return {"change": change, "bill": {"id": key, **row}, "counted": [{"date": e["date"], "amount": e["amount"], "what": e["what"]} for e, _ in found]}
 
     @staticmethod
     def _every(value) -> str:
@@ -511,51 +700,107 @@ class Book:
             new.update(due=due.isoformat(), anchor=due.day)
         if new == bill:
             raise ValueError("say what to change: name, amount, category, every or due")
-        change, _ = self._change(f"Changed the bill {new['name']}", lambda c: c.put("bills", new))
+        if new["name"].lower() != bill["name"].lower() and _named([b["name"] for b in self.bills()], new["name"]):
+            raise ValueError(f"there already is a bill called '{new['name']}'")
+        found = self.adopt(new, self.rows("SELECT * FROM entries WHERE bill_id IS NULL AND kind=? AND date >= ?", bill["kind"], date.fromordinal(self.today.toordinal() - 60).isoformat())) if fields.get("due") and new["every"] != "once" else []
+        change, _ = self._change(f"Changed the bill {new['name']}", lambda c: [c.put("bills", new)] + [c.put("entries", {"id": e["id"], "bill_id": bill["id"], "due": d.isoformat()}) for e, d in found])
         return {"change": change, "bill": new, "before": bill}
 
-    def pay_bill(self, bill_id, amount=None, when=None) -> dict:
-        """Writes down that it was paid (or, for income, came in). Moves no money."""
+    def pay_bill(self, bill_id, amount=None, when=None, due=None, keep: bool = False) -> dict:
+        """Writes down that it was paid (or, for income, came in). Moves no money. keep: the bill costs that much from now on."""
         bill = self._bill(bill_id)
+        slot = money.day(due, self.today) if due else (self.open_dates(bill, self.today)[1] or [date.fromisoformat(bill["due"])])[0]
+        if slot < date.fromisoformat(bill["due"]):
+            raise ValueError(f"'{bill['name']}' of {slot} is already done")
         paid = money.parse(amount, self.currency()) if amount not in (None, "") else bill["amount"]
         day = money.day(when, self.today)
         if day > self.today:
             raise ValueError(f"{day} is in the future")
         row = {"kind": bill["kind"], "amount": paid, "paid": None, "date": day.isoformat(), "category": bill["category"], "what": bill["name"],
-               "bill_id": bill["id"], "source": "bill", "created": self.now().isoformat(timespec="seconds")}
+               "bill_id": bill["id"], "due": slot.isoformat(), "source": "bill", "created": self.now().isoformat(timespec="seconds")}
+        after = self._after(bill, slot)
 
         def work(c: _Change):
-            c.put("bills", {"id": bill["id"], **self._after(bill)})
+            c.put("bills", {"id": bill["id"], **after, **({"amount": paid} if keep else {})})
             return {"id": c.put("entries", row), **row}
         change, entry = self._change(f"Paid {bill['name']}", work)
-        return {"change": change, "entry": entry, "next_due": self._after(bill).get("due"), "usual": bill["amount"]}
+        return {"change": change, "entry": entry, "next_due": after["due"] if after["active"] else None, "usual": bill["amount"]}
 
     def skip_bill(self, bill_id) -> dict:
         bill = self._bill(bill_id)
-        change, _ = self._change(f"Skipped {bill['name']}", lambda c: c.put("bills", {"id": bill["id"], **self._after(bill)}))
-        return {"change": change, "bill": bill["name"], "next_due": self._after(bill).get("due")}
+        after = self._after(bill)
+        change, _ = self._change(f"Skipped {bill['name']}", lambda c: c.put("bills", {"id": bill["id"], **after}))
+        return {"change": change, "bill": bill["name"], "next_due": after["due"] if after["active"] else None}
+
+    def match_bill(self, bill_id, entry_id) -> dict:
+        """An entry you already have was the payment of this bill."""
+        bill, [entry] = self._bill(bill_id), self.get("entries", entry_id)
+        if entry["bill_id"]:
+            raise ValueError(f"'{entry['what']}' already counts for a bill")
+        due = self.slot(bill, date.fromisoformat(entry["date"])) or date.fromisoformat(bill["due"])
+
+        def work(c: _Change):
+            c.put("bills", {"id": bill["id"], **self._after(bill, due)})
+            c.put("entries", {"id": entry["id"], "bill_id": bill["id"], "due": due.isoformat()})
+        change, _ = self._change(f"{entry['what']} was {bill['name']}", work)
+        return {"change": change, "bill": bill["name"], "entry": entry}
+
+    def catch_up(self, bill_id, paid: bool) -> dict:
+        """Days of earlier months nobody wrote down. paid: write each one down on its day. Else they are passed over."""
+        bill = self._bill(bill_id)
+        gone = self.open_dates(bill, self.today)[0]
+        if not gone:
+            raise ValueError(f"nothing is missing for '{bill['name']}'")
+        at = self.now().isoformat(timespec="seconds")
+
+        def work(c: _Change):
+            c.put("bills", {"id": bill["id"], **self._after(bill, gone[-1])})
+            for d in gone if paid else []:
+                c.put("entries", {"kind": bill["kind"], "amount": bill["amount"], "paid": None, "date": d.isoformat(), "category": bill["category"], "what": bill["name"], "bill_id": bill["id"],
+                                  "due": d.isoformat(), "source": "bill", "created": at})
+        change, _ = self._change(f"{'Wrote down' if paid else 'Passed over'} {len(gone)} times {bill['name']}", work)
+        return {"change": change, "bill": bill["name"], "times": len(gone), "written": len(gone) if paid else 0}
 
     # ---------------------------------------------------------------- goals
 
     def goals(self) -> list[dict]:
+        """per_month: what you chose, or what the day needs. put: this month so far. to_put: still to do this month.
+        reached: the month you get there if you keep to it (None: no plan, or it's reached)."""
         out, unit = [], 10 ** money.decimals(self.currency()) if self.rows("SELECT 1 FROM goals LIMIT 1") else 1
-        for g in self.rows("SELECT g.*, COALESCE((SELECT SUM(amount) FROM moves WHERE goal_id=g.id), 0) AS saved FROM goals g ORDER BY by IS NULL, by, id"):
-            missing = max(0, g["target"] - g["saved"])
-            months = None
+        now = f"{self.today:%Y-%m}"
+        for g in self.rows("SELECT g.*, COALESCE((SELECT SUM(amount) FROM moves WHERE goal_id=g.id), 0) AS saved, "
+                           "COALESCE((SELECT SUM(amount) FROM moves WHERE goal_id=g.id AND amount > 0 AND substr(date,1,7)=?), 0) AS put FROM goals g WHERE done IS NULL ORDER BY by IS NULL, by, id", now):
+            missing, per_month, reached = max(0, g["target"] - g["saved"]), None, None
+            whole = missing + g["put"]  # what was missing when the month began: the amount stays the same all month
             if g["by"]:
                 end = date.fromisoformat(g["by"])
                 months = max(1, (end.year - self.today.year) * 12 + end.month - self.today.month + (1 if end.day > self.today.day else 0))
-            out.append({**g, "missing": missing, "per_month": -(-missing // (months * unit)) * unit if months else None,
+                per_month = max(0, whole) if months == 1 else max(0, whole) // (months * unit) * unit
+            elif g["monthly"]:
+                per_month = min(g["monthly"], max(0, whole))
+            to_put = min(missing, max(0, (per_month or 0) - g["put"]))
+            if missing and g["by"] and g["by"] >= self.today.isoformat():
+                reached = g["by"][:7]
+            elif missing and g["monthly"] and not g["by"]:
+                reached = money.shift(now, -(-(missing - to_put) // g["monthly"]))
+            out.append({**g, "missing": missing, "per_month": per_month if missing or g["put"] else None, "to_put": to_put, "reached": reached,
                         "percent": min(100, g["saved"] * 100 // g["target"]), "late": bool(missing and g["by"] and g["by"] < self.today.isoformat())})
         return out
 
-    def add_goal(self, name, target, by=None) -> dict:
+    def _monthly(self, monthly, by) -> Optional[int]:
+        if monthly in (None, ""):
+            return None
+        if by:
+            raise ValueError("give a day or an amount per month, not both: one follows from the other")
+        return money.parse(monthly, self.currency())
+
+    def add_goal(self, name, target, by=None, monthly=None) -> dict:
         name = money.clean(name, "name", 60)
         if not name:
             raise ValueError("the goal's name is missing")
         if _named([g["name"] for g in self.goals()], name):
             raise ValueError(f"there already is a goal called '{name}'")
-        row = {"name": name, "target": money.parse(target, self.currency()), "by": self._by(by)}
+        row = {"name": name, "target": money.parse(target, self.currency()), "by": self._by(by), "monthly": self._monthly(monthly, by)}
         change, key = self._change(f"Added the goal {name}", lambda c: c.put("goals", row))
         return {"change": change, "goal": next(g for g in self.goals() if g["id"] == key)}
 
@@ -576,9 +821,11 @@ class Book:
         if fields.get("target") not in (None, ""):
             new["target"] = money.parse(fields["target"], self.currency())
         if fields.get("by"):
-            new["by"] = self._by(fields["by"])
+            new.update(by=self._by(fields["by"]), monthly=None)
+        if fields.get("monthly") not in (None, ""):
+            new.update(monthly=self._monthly(fields["monthly"], fields.get("by")), by=None)
         if new == goal:
-            raise ValueError("say what to change: name, target or by")
+            raise ValueError("say what to change: name, target, by or monthly")
         change, _ = self._change(f"Changed the goal {new['name']}", lambda c: c.put("goals", new))
         return {"change": change, "goal": next(g for g in self.goals() if g["id"] == new["id"])}
 
@@ -591,6 +838,150 @@ class Book:
         change, _ = self._change(f"{'Took from' if take_out else 'Put into'} {goal['name']}: {self.show(value)}",
                                  lambda c: c.put("moves", {"goal_id": goal["id"], "amount": -value if take_out else value, "date": self.today.isoformat()}))
         return {"change": change, "goal": next(g for g in self.goals() if g["id"] == goal["id"])}
+
+    def buy_goal(self, goal_id, amount=None, category=None, when=None, new: bool = False) -> dict:
+        """You got what you saved for: writes it down and pays it from the goal, so the month doesn't look overspent. The goal is done."""
+        self.get("goals", goal_id)
+        goal = next((g for g in self.goals() if g["id"] == int(goal_id)), None)
+        if not goal:
+            raise ValueError("that goal is already done")
+        planned = self._entry({"amount": amount if amount not in (None, "") else money.plain(goal["target"], self.currency()), "what": goal["name"], "category": category, "new_category": new, "date": when, "source": "page"})
+        price = planned["row"]["amount"]
+
+        def work(c: _Change):
+            if goal["saved"] > 0:
+                c.put("moves", {"goal_id": goal["id"], "amount": -goal["saved"], "date": planned["row"]["date"]})
+            c.put("goals", {"id": goal["id"], "done": planned["row"]["date"]})
+            return self._write(c, [planned])[0]
+        change, entry = self._change(f"Bought {goal['name']}, {self.show(price)}", work)
+        return {"change": change, "entry": entry, "goal": goal["name"], "from_goal": min(price, goal["saved"]), "from_month": max(0, price - goal["saved"]), "back": max(0, goal["saved"] - price)}
+
+    def finished(self) -> list[dict]:
+        return self.rows("SELECT id, name, target, done FROM goals WHERE done IS NOT NULL ORDER BY done DESC")
+
+    def put_all(self) -> dict:
+        """This month's amount into every goal that has a plan, in one step."""
+        todo = [g for g in self.goals() if g["to_put"]]
+        if not todo:
+            raise ValueError("no goal needs anything more this month")
+        total = sum(g["to_put"] for g in todo)
+        change, _ = self._change(f"Put aside {self.show(total)}", lambda c: [c.put("moves", {"goal_id": g["id"], "amount": g["to_put"], "date": self.today.isoformat()}) for g in todo])
+        return {"change": change, "total": total, "goals": [{"name": g["name"], "put": g["to_put"]} for g in todo]}
+
+    # ---------------------------------------------------------------- what was left over
+
+    def came_in(self) -> dict[str, dict]:
+        """Month -> {amount, written, assumed}, for every earlier month with spending in it. Many people never write their salary down:
+        then the income in the plan counts. assumed says so, and month_income() corrects it."""
+        now, known, out = f"{self.today:%Y-%m}", set(self.note("income_known", [])), {}
+        for r in self.rows("SELECT substr(date,1,7) AS m, SUM(CASE WHEN kind='income' THEN amount ELSE 0 END) AS written, SUM(CASE WHEN kind='income' AND category IN ('Refund','Interest') THEN amount ELSE 0 END) AS sparse, "
+                           "SUM(CASE WHEN kind='income' AND category='Other income' THEN amount ELSE 0 END) AS other "
+                           "FROM entries WHERE date < ? GROUP BY m HAVING SUM(kind='expense') > 0 ORDER BY m", f"{now}-01"):
+            planned = self.budgets(r["m"]).get(EARN, 0)
+            extra = on_top(planned, r["sparse"], r["other"])
+            assumed = r["m"] not in known and (r["written"] - extra) * 2 < planned
+            out[r["m"]] = {"amount": planned + extra if assumed else r["written"], "written": r["written"], "assumed": assumed}
+        return out
+
+    def month_income(self, amount, month=None, when=None) -> dict:
+        """What really came in, in all. Writes down what is missing."""
+        now = f"{self.today:%Y-%m}"
+        month, total = money.month(month, self.today), money.parse(amount, self.currency(), zero=True)
+        if month > now:
+            raise ValueError("that month is still to come")
+        written = self.rows("SELECT COALESCE(SUM(amount), 0) AS a FROM entries WHERE kind='income' AND substr(date,1,7)=?", month)[0]["a"]
+        if total < written:
+            raise ValueError(f"{self.show(written)} is already written down for that month: correct those entries if it was less")
+        day = money.day(when, self.today) if when else min(self.today, money.last(month))
+        if f"{day:%Y-%m}" != month or day > self.today:
+            raise ValueError(f"{day} isn't a day of that month until today")
+        row = {"kind": "income", "amount": total - written, "paid": None, "date": day.isoformat(), "category": "Salary", "what": "Income", "bill_id": None, "due": None, "source": "page",
+               "created": self.now().isoformat(timespec="seconds")}
+
+        def work(c: _Change):
+            c.put("settings", {"name": "income_known", "value": json.dumps(sorted({*self.note("income_known", []), month}))})
+            return c.put("entries", row) if total > written else None
+        change, _ = self._change(f"{self.show(total)} came in", work)
+        return {"change": change, "month": month, "income": total}
+
+    def carried(self, month: str) -> int:
+        """Left-over money you took into that month."""
+        return self.note("carried", {}).get(month, 0)
+
+    def _start(self) -> dict:
+        """Where counting begins: {month, amount you had then}."""
+        return self.note("leftover_start") or {"month": self.note("leftover_since", "")[:7], "amount": 0}
+
+    def leftover(self) -> dict:
+        """Money from the months before this one that wasn't spent and isn't in a goal."""
+        start, now = self._start(), f"{self.today:%Y-%m}"
+        spent = {r["m"]: r["a"] for r in self.rows("SELECT substr(date,1,7) AS m, SUM(amount) AS a FROM entries WHERE kind='expense' GROUP BY m")}
+        aside = {r["m"]: r["a"] for r in self.rows("SELECT substr(date,1,7) AS m, SUM(amount) AS a FROM moves GROUP BY m")}
+        months = [{"month": m, "kept": i["amount"] - spent.get(m, 0) - aside.get(m, 0), "assumed": i["assumed"]} for m, i in self.came_in().items() if m >= start["month"] and i["amount"]]
+        total = start["amount"] + sum(m["kept"] for m in months) - self.carried(now)
+        return {"total": max(0, total), "short": max(0, -total), "months": months, "used": self.carried(now), "had": start["amount"], "since": start["month"]}
+
+    def give_leftover(self, goal_id, amount=None) -> dict:
+        """Puts it into a goal. Dated in the months it is from, so this month's money stays as it is. No amount = all that fits."""
+        self.get("goals", goal_id)
+        goal, left = next((g for g in self.goals() if g["id"] == int(goal_id)), None), self.leftover()
+        if not left["total"]:
+            raise ValueError("nothing is left over from earlier months")
+        if not goal or not goal["missing"]:
+            raise ValueError(f"'{goal['name'] if goal else 'that goal'}' is already reached")
+        value = self._part(left, amount, min(left["total"], goal["missing"]))
+        moves, open_ = [], value
+        for m in left["months"]:
+            part = min(open_, max(0, m["kept"]))
+            if part:
+                moves.append({"goal_id": goal["id"], "amount": part, "date": money.last(m["month"]).isoformat()})
+                open_ -= part
+        start = self._start()
+
+        def work(c: _Change):
+            for row in moves:
+                c.put("moves", row)
+            if open_:  # from what you said you had when counting began
+                c.put("moves", {"goal_id": goal["id"], "amount": open_, "date": money.last(money.shift(start["month"], -1)).isoformat()})
+                c.put("settings", {"name": "leftover_start", "value": json.dumps({**start, "amount": start["amount"] - open_})})
+        change, _ = self._change(f"Put {self.show(value)} left over into {goal['name']}", work)
+        return {"change": change, "put": value, "goal": next(g for g in self.goals() if g["id"] == goal["id"])}
+
+    def _part(self, left: dict, amount, else_: int) -> int:
+        value = money.parse(amount, self.currency()) if amount not in (None, "") else else_
+        if value > left["total"]:
+            raise ValueError(f"only {self.show(left['total'])} is left over")
+        return value
+
+    def use_leftover(self, amount=None) -> dict:
+        """Takes left-over money into this month, to spend."""
+        left, now = self.leftover(), f"{self.today:%Y-%m}"
+        if not left["total"]:
+            raise ValueError("nothing is left over from earlier months")
+        value = self._part(left, amount, left["total"])
+        change, _ = self._change(f"Took {self.show(value)} left over into this month", lambda c: c.put("settings", {"name": "carried", "value": json.dumps({**self.note("carried", {}), now: self.carried(now) + value})}))
+        return {"change": change, "used": value}
+
+    def cover_short(self, goal_id) -> dict:
+        """Earlier months used more than came in, so a part of what a goal holds is really spent. Takes it out."""
+        self.get("goals", goal_id)
+        goal, short = next((g for g in self.goals() if g["id"] == int(goal_id)), None), self.leftover()["short"]
+        value = min(short, goal["saved"] if goal else 0)
+        if not value:
+            raise ValueError("there is nothing to take out")
+        row = {"goal_id": goal["id"], "amount": -value, "date": money.last(money.shift(f"{self.today:%Y-%m}", -1)).isoformat()}
+        change, _ = self._change(f"Took {self.show(value)} out of {goal['name']}, spent in earlier months", lambda c: c.put("moves", row))
+        return {"change": change, "taken": value, "goal": goal["name"]}
+
+    def set_leftover(self, amount) -> dict:
+        """What you really still have from earlier months. 0: count again from this month on."""
+        value, now = money.parse(amount, self.currency(), zero=True), f"{self.today:%Y-%m}"
+        change, _ = self._change(f"Left over is {self.show(value)}", lambda c: c.put("settings", {"name": "leftover_start", "value": json.dumps({"month": now, "amount": value + self.carried(now)})}))
+        return {"change": change, "total": value}
+
+    def forget_leftover(self) -> dict:
+        """The money isn't there any more."""
+        return self.set_leftover(0)
 
     # ---------------------------------------------------------------- who owes whom
 
@@ -640,7 +1031,12 @@ class Book:
                 raise ValueError(f"'{found['label']}' was already undone")
             c, rows = _Change(con), json.loads(found["rows"])
             for table, key, _, after in reversed(rows):
-                if c._row(table, key) != after:
+                now = c._row(table, key)
+                if now is None or after is None:
+                    same = now is after
+                else:
+                    same = {k: now.get(k) for k in after} == after  # `after` may be from before the notebook got a new column
+                if not same:
                     raise ValueError(f"'{found['label']}' can't be undone any more: something in it was changed later. Undo that first")
                 # put back below, only when all of them still match
             for table, key, before, _ in reversed(rows):

@@ -77,14 +77,16 @@ def show(minor: int, currency: str) -> str:
     return ("-" if minor < 0 else "") + (SYMBOLS.get(currency) or f"{currency} ") + text
 
 
-def nice(minor: int, currency: str) -> int:
-    """Rounded to two leading figures, for budgets: 4,317 -> 4,300."""
+def plain(minor: int, currency: str) -> str:
+    """The way parse() reads it back: 431750 -> "4317.50"."""
+    places = decimals(currency)
+    return f"{Decimal(minor).scaleb(-places):.{places}f}"
+
+
+def whole(minor: int, currency: str) -> int:
+    """Without the small change, never rounded up: 4,317.80 -> 4,317."""
     unit = 10 ** decimals(currency)
-    major = Decimal(minor) / unit
-    if major <= 0:
-        return 0
-    step = Decimal(10) ** max(0, len(str(int(major))) - 2)
-    return int((major / step).quantize(Decimal(1), rounding=ROUND_HALF_UP) * step) * unit
+    return minor // unit * unit
 
 
 # ---------------------------------------------------------------- days and months

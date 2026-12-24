@@ -28,6 +28,7 @@
   --color-on-accent: light-dark(#ffffff, #15191c);
   --color-accent-tint: light-dark(#e6e9eb, #353b3f);
 
+  --color-spent: light-dark(#9aa2a8, #6d767c); /* money that is gone, in the Finance charts */
   --color-gold: light-dark(#9a6a08, #e8bf62);
   --color-warn-bg: light-dark(#fdf6e3, #2b2616);
   --color-warn-line: light-dark(#e3c987, #67572b);
@@ -89,6 +90,11 @@
   background-color: color-mix(in oklab, var(--c) 12%, var(--color-surface));
 }
 
+/* Money that is as good as gone: bills still to pay. */
+@utility bg-hatch {
+  background: repeating-linear-gradient(135deg, var(--color-spent) 0 3px, transparent 3px 6px);
+}
+
 @layer base {
   /* The theme (lib/theme.ts): no data-mode = the same as Windows. */
   :root { color-scheme: light dark; }
@@ -115,6 +121,8 @@
 /* Messages in the corner stay clear of the message box and the save bar. */
 @media (width >= 80rem) {
   body:has(.bottom-bar) .toasts { bottom: 7rem; }
+  body:has(.money-panel) .toasts { right: calc(360px + 1.25rem); } /* beside the assistant, not on it */
+  body:has(.money-panel.is-wide) .toasts { right: calc(520px + 1.25rem); }
 }
 
 @media (prefers-reduced-motion: reduce) {

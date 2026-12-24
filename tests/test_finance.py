@@ -79,7 +79,7 @@ class Secrets(Base):
 
     def test_the_plugin_has_no_way_out(self):
         """No network, no other programs. If you need one of these here, stop: this agent must not have it."""
-        allowed = {"__future__", "ast", "calendar", "contextlib", "csv", "ctypes", "datetime", "decimal", "hashlib", "importlib", "io", "json", "logging", "os", "pathlib", "re",
+        allowed = {"__future__", "ast", "calendar", "contextlib", "threading", "csv", "ctypes", "datetime", "decimal", "hashlib", "importlib", "io", "json", "logging", "os", "pathlib", "re",
                    "sqlite3", "statistics", "sys", "typing", "money", "book", "reports", "export", "statement"}
         for path in PLUGIN.glob("*.py"):
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
@@ -123,7 +123,7 @@ class Entries(Base):
 
     def test_quick_notes(self):
         for text, want in (("250 auto to college", ("expense", 25000, "Auto to college", "Transport")), ("+5000 salary", ("income", 500000, "Salary", "Salary")), ("salary 5,000", ("income", 500000, "Salary", "Salary")),
-                           ("tea at the station ₹12.50", ("expense", 1250, "Tea at the station", "Eating out")), ("500g rice 40", ("expense", 4000, "500g rice", "Other")), ("1.5k shoes", ("expense", 150000, "Shoes", "Shopping"))):
+                           ("tea at the station ₹12.50", ("expense", 1250, "Tea at the station", "Eating out")), ("500g rice 40", ("expense", 4000, "500g rice", "Groceries")), ("1.5k shoes", ("expense", 150000, "Shoes", "Shopping"))):
             e = self.book.quick(text)["entries"][0]
             self.assertEqual((e["kind"], e["amount"], e["what"], e["category"]), want)
         for bad in ("lunch", "250", ""):
@@ -315,8 +315,31 @@ class Reports(Base):
         p = reports.plan(self.book, income=30000)
         by = {c["category"]: c["limit"] for c in p["categories"]}
         self.assertEqual((by["Housing"], p["save"]), (1000000, 600000))
-        self.assertLessEqual(p["limit"] + p["save"], 3000000 * 1.02)
+        self.assertEqual((p["limit"] + p["save"], p["left"]), (3000000, 0))
         self.assertIn("50/30/20", p["based_on"])
+
+    def test_a_plan_never_spends_more_than_comes_in(self):
+        p = reports.plan(self.book, income=50000)  # rounding each limit up made 40,700 of it
+        self.assertEqual((p["limit"], p["save"], p["left"]), (4000000, 1000000, 0))
+        self.assertEqual({c["category"]: c["limit"] // 100 for c in p["categories"]}, {"Housing": 12500, "Groceries": 5000, "Transport": 2500, "Utilities": 2000, "Health": 1750, "Phone & internet": 1250,
+                                                                                    "Eating out": 5250, "Shopping": 4500, "Entertainment": 3000, "Personal care": 2250})
+        p = reports.plan(self.book, income=5000000, save=10000)  # what isn't put aside is shared out, all of it
+        self.assertEqual((p["limit"], p["save"], p["left"]), (498999800, 1000000, 200))  # 2 rupees: the paise cut from ten limits
+        self.assertRaisesRegex(ValueError, "can't put aside", reports.plan, self.book, 100, 200)
+        self.book.add_bill({"name": "Phone", "amount": 333.33, "due": "2027-01-01", "category": "Phone & internet"})
+        with_history = Book(self.root.parent / "other", now=lambda: self.clock, guess_currency=lambda: "INR")
+        with_history.root.mkdir()
+        for m in ("2026-09", "2026-10", "2026-11"):
+            with_history.add([{"amount": a, "what": "x", "category": c, "date": f"{m}-01"} for c, a in (("Groceries", 2555.55), ("Shopping", 7777), ("Eating out", 4449), ("Gifts", 950))])
+        for book in (self.book, with_history):
+            for income in [*range(4000, 120000, 1731), 50000.55, 99999.99]:
+                for save in (None, 0, 1234.5):
+                    p = reports.plan(book, income=income, save=save)
+                    self.assertEqual(p["limit"] + p["save"] + p["left"], p["income"])
+                    self.assertEqual(sum(c["limit"] for c in p["categories"]), p["limit"])
+                    self.assertGreaterEqual(p["left"], 0, (income, save))
+                    if book is self.book:  # only the small change of ten limits stays over
+                        self.assertLess(p["left"], 1200, (income, save))
 
     def test_afford(self):
         self.history()

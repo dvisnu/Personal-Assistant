@@ -1,35 +1,55 @@
-import { useCallback, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
-import { AlertTriangle, ChevronLeft, ChevronRight, Clock, Download, FileUp, Info, Plus } from "lucide-react";
-import type { FinanceState, MoneyEntry, MoneyOverview } from "../api/types";
+import { Download, FileUp } from "lucide-react";
+import type { FinanceProgress, FinanceState, PlanSuggestion } from "../api/types";
 import { useApi, useToast } from "../lib/context";
 import { cn, errorText } from "../lib/format";
-import { useKept, useQuery } from "../lib/query";
-import { Button, Card, IconButton, LoadError, PageHeader, Skeleton, Spinner } from "../components/ui";
+import { peek, setQuery, usePoll, useQuery } from "../lib/query";
+import { useKeptScroll } from "../lib/scroll";
+import { agentColor, Button, LoadError, PageHeader, Skeleton } from "../components/ui";
+import { ActivityTab } from "./finance/activity";
+import { Assistant } from "./finance/assistant";
 import { CurrencyCard, Dialogs } from "./finance/dialogs";
-import { Bills, Budget, Entries, Goals, Months, People } from "./finance/parts";
-import { FinanceContext, moneyFormat, monthName, shiftMonth, useFinance, type Finance, type FinanceDialog } from "./finance/use";
+import { LookBack } from "./finance/lookback";
+import { Overview } from "./finance/overview";
+import { Plan } from "./finance/plan";
+import { Savings } from "./finance/savings";
+import { DRAFT, FILTER, FinanceContext, IDEA, moneyFormat, SEARCH, SHEET, TABS, THINKING, type Draft, type Finance, type FinanceDialog, type Tab } from "./finance/use";
 
-const LOOKS = ["plan", "statement-look", "export"]; // these change nothing on the page
+const LOOKS = ["statement-look", "export", "ai-plan", "ai-sort"]; // these change nothing on the page
+const VIEW = { overview: Overview, plan: Plan, savings: Savings, activity: ActivityTab, lookback: LookBack };
+const NOW = "finance:";
 
-/** Your money notebook. Everything here is calculated on this PC, without an AI (web/backend/finance.py). */
+/** Your money notebook. The numbers are worked out on this PC (plugins/finance); the assistant beside them only words and sorts. */
 export function FinancePage() {
   const { api, storageChanged } = useApi();
   const toast = useToast();
   const [params, setParams] = useSearchParams();
-  const month = params.get("month") ?? "";
-  const { data, error, stale, reload } = useQuery(`finance:${month}`, () => api.finance.state(month), { keep: true });
+  const tab = (params.get("tab") ?? "") in TABS ? (params.get("tab") as Tab) : "overview";
+  const past = tab === "activity" || tab === "lookback" ? params.get("month") ?? "" : "";
+  const now = useQuery(NOW, () => api.finance.state(""));
+  const then = useQuery(`finance:${past}`, () => api.finance.state(past), { on: !!past, keep: true });
+  const data = past ? then.data : now.data;
   const [dialog, setDialog] = useState<FinanceDialog | null>(null);
+  const { ref: scroll, onScroll } = useKeptScroll<HTMLElement>(`/finance/${tab}`);
 
   // The month on screen when it is needed: Undo may be pressed after you moved on to another one.
-  const refresh = useRef(reload);
-  refresh.current = reload;
+  const refresh = useRef(async () => {});
+  refresh.current = async () => { await Promise.all([now.reload(), past ? then.reload() : null]); };
+  const reload = useCallback(() => refresh.current(), []);
+  // Back at this tab: it may be another day, or Argus wrote something down in chat.
+  useEffect(() => {
+    const back = () => { if (document.visibilityState === "visible") void refresh.current(); };
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
+  }, []);
+
   const act = useCallback<Finance["act"]>(async (action, body, done) => {
     try {
       const result = await api.finance.act<never>(action, body);
-      if (!LOOKS.includes(action)) await refresh.current();
+      if (!LOOKS.includes(action)) await reload();
       const change = (result as { change?: number }).change;
-      if (done) toast({ ...(typeof done === "string" ? { title: done } : done(result)), action: change ? { label: "Undo", run: () => void undo(change) } : undefined });
+      if (done) toast({ ...(typeof done === "string" ? { title: done } : done(result)), action: change && action !== "undo" ? { label: "Undo", run: () => void undo(change) } : undefined });
       return result;
     } catch (e) {
       toast({ title: "That didn't work", body: errorText(e), tone: "error" });
@@ -42,12 +62,54 @@ export function FinancePage() {
       } catch (e) {
         toast({ title: "Couldn't undo it", body: errorText(e), tone: "error" });
       }
-      await refresh.current();
+      await reload();
     }
-  }, [api, toast]);
+  }, [api, toast, reload]);
 
-  const finance = useMemo<Finance | null>(() => data?.currency ? { state: data, ...moneyFormat(data.currency, data.decimals), act, open: setDialog } : null, [data, act]);
-  const go = (m: string) => setParams(m === data?.now ? {} : { month: m }, { replace: true });
+  // ---- the assistant: it works on the server, so it goes on while you are on another page
+  const onProgress = useCallback((p: FinanceProgress) => {
+    const old = peek<FinanceState>(NOW);
+    if (old?.ai) setQuery(NOW, { ...old, ai: { ...old.ai, ...p } });
+  }, []);
+  const ai = now.data?.ai, working = !!ai && (ai.busy || ai.looking);
+  usePoll(async () => {
+    const p = await api.finance.act<FinanceProgress>("ai", {}).catch(() => null);
+    if (!p) return;
+    if (p.busy || p.looking) onProgress(p);
+    else await reload(); // done: new entries, new words
+  }, 900, working);
+  const due = !!ai?.lookDue;
+  useEffect(() => { if (due) api.finance.act<FinanceProgress>("ai-look", {}).then(onProgress, () => {}); }, [due, api, onProgress]);
+
+  const go = useCallback<Finance["go"]>((to, where = {}) => {
+    if (where.filter !== undefined || where.text !== undefined) { setQuery(FILTER, where.filter ?? ""); setQuery(SEARCH, where.text ?? ""); }
+    const next: Record<string, string> = {};
+    if (to !== "overview") next.tab = to;
+    if (where.month && where.month !== peek<FinanceState>(NOW)?.now) next.month = where.month;
+    setQuery(SHEET, false);
+    setParams(next);
+  }, [setParams]);
+
+  const suggest = useCallback<Finance["suggest"]>(async (wish = "") => {
+    go("plan");
+    if (peek<boolean>(THINKING)) return;
+    setQuery(THINKING, true);
+    const d = peek<Draft>(DRAFT); // only what you wrote yourself is fixed; what a suggestion filled in is worked out again
+    const idea = await act<PlanSuggestion>("ai-plan", { wish, ...(d?.typed.income ? { income: d.income } : {}), ...(d?.typed.save ? { save: d.save } : {}) });
+    setQuery(THINKING, false);
+    if (idea) setQuery(IDEA, idea);
+  }, [act, go]);
+
+  const press = useCallback<Finance["press"]>(async (a) => {
+    if (a.suggest) void suggest();
+    else if (a.go) go(a.go, a.go === "activity" ? { filter: a.filter ?? "", text: a.text ?? "" } : {});
+    if (a.open === "goal") setDialog({ kind: "goal", id: a.id });
+    if (a.open === "buy") setDialog({ kind: "buy", id: a.id! });
+    if (a.open === "bill") setDialog({ kind: "bill", id: a.id, start: a.start });
+    return a.action ? !!(await act(a.action, a.body ?? {}, () => ({ title: "Done", body: a.label }))) : false;
+  }, [act, go, suggest]);
+
+  const finance = useMemo<Finance | null>(() => data?.currency && now.data?.currency ? { state: data, now: now.data, today: now.data.today, ...moneyFormat(data.currency, data.decimals), act, open: setDialog, go, press, suggest } : null, [data, now.data, act, go, press, suggest]);
 
   async function save() {
     const done = await act<{ files: string[] }>("export", { month: data!.overview.month });
@@ -56,125 +118,38 @@ export function FinancePage() {
     toast({ title: "Saved in storage/finance", body: done.files.map((f) => f.split("/")[1]).join(", ") });
   }
 
-  return (
-    <div className="mx-auto flex max-w-[1180px] flex-col gap-5 px-4 pb-11 pt-6 nav:px-7">
-      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-        <PageHeader title="Finance" description="Your own money notebook, on this PC. It can't reach your bank, cards or payment apps: it only knows what you write down or import." />
-        {finance && <div className="flex flex-wrap gap-2">
-          <Button onClick={() => setDialog({ kind: "statement" })}><FileUp size={16} aria-hidden />Import statement</Button>
-          <Button onClick={() => void save()} disabled={!data!.entries.length}><Download size={16} aria-hidden />Export month</Button>
-          <Button variant="primary" onClick={() => setDialog({ kind: "entry" })}><Plus size={16} aria-hidden />Add</Button>
-        </div>}
-      </div>
-
-      {error && !data ? <LoadError title="Couldn't open your notebook" error={error} onRetry={() => void reload()} />
-        : !data ? <Loading />
-        : !finance ? <CurrencyCard onPick={(currency) => act("currency", { currency })} />
-        : (
-          <FinanceContext.Provider value={finance}>
-            <QuickNote />
-            <div className={cn("flex flex-col gap-5 transition-opacity", stale && "opacity-50")}>
-              <MonthBar state={data} onGo={go} />
-              <Summary o={data.overview} />
-              <Alerts o={data.overview} />
-              <div className="grid items-start gap-5 min-[1080px]:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)]">
-                <div className="flex min-w-0 flex-col gap-5"><Budget /><Entries key={data.overview.month} /></div>
-                <div className="flex min-w-0 flex-col gap-5"><Bills /><Months onGo={go} /><Goals /><People /></div>
-              </div>
-            </div>
-            <Dialogs dialog={dialog} onClose={() => setDialog(null)} />
-          </FinanceContext.Provider>
-        )}
+  const error = now.error && !now.data ? now.error : past && then.error && !then.data ? then.error : null;
+  const View = VIEW[tab];
+  const page = (
+    <div style={agentColor("finance")} className="@container relative flex min-h-0 flex-1 animate-fade">
+      <main ref={scroll} onScroll={onScroll} tabIndex={-1} className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain outline-none [scrollbar-gutter:stable]">
+        <div className="@container mx-auto flex max-w-[900px] flex-col gap-4.5 px-4 pb-28 pt-6 nav:px-7">
+          <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+            <PageHeader title="Finance" description="Your own money notebook. It can't reach your bank or cards." />
+            {finance && <div className="flex flex-wrap gap-2">
+              <Button variant="ghost" title="Change the currency" aria-label={`Currency: ${finance.now.currency}. Change it`} onClick={() => setDialog({ kind: "currency" })}>{finance.now.currency}</Button>
+              <Button onClick={() => setDialog({ kind: "statement" })}><FileUp size={16} aria-hidden />Import statement</Button>
+              <Button onClick={() => void save()} disabled={!data!.entries.length} title="Save this month as a CSV and a report in storage/finance"><Download size={16} aria-hidden />Export</Button>
+            </div>}
+          </div>
+          {error ? <LoadError title="Couldn't open your notebook" error={error} onRetry={() => void reload()} />
+            : !now.data || !data ? <><Skeleton className="h-10 rounded-xl" /><Skeleton className="h-64 rounded-[14px]" /><Skeleton className="h-56 rounded-[14px]" /></>
+            : !finance ? <CurrencyCard onPick={(currency) => act("currency", { currency })} />
+            : <>
+                <nav aria-label="Finance" className="flex shrink-0 gap-0.5 overflow-x-auto border-b border-line [scrollbar-width:none]">
+                  {(Object.entries(TABS) as [Tab, string][]).map(([k, name]) => (
+                    <button key={k} aria-current={k === tab ? "page" : undefined} onClick={() => go(k)} className={cn("-mb-px flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2.5 font-medium", k === tab ? "border-accent font-semibold" : "border-transparent text-muted hover:text-ink")}>
+                      {name}{k === "activity" && finance.now.ai.unclear.length > 0 && <span className="min-w-[19px] rounded-full bg-gold px-1.5 text-center text-[12px] leading-[19px] text-surface" aria-label={`${finance.now.ai.unclear.length} to check`}>{finance.now.ai.unclear.length}</span>}
+                    </button>
+                  ))}
+                </nav>
+                <div key={tab} className={cn("flex flex-col gap-4.5 transition-opacity", past && then.stale && "opacity-50")}><View /></div>
+              </>}
+        </div>
+      </main>
+      {finance && <Assistant onProgress={onProgress} onReload={reload} />}
+      {finance && <Dialogs dialog={dialog} onClose={() => setDialog(null)} />}
     </div>
   );
-}
-
-const Loading = () => <><Skeleton className="h-12 rounded-xl" /><Skeleton className="h-32 rounded-[14px]" /><Skeleton className="h-80 rounded-[14px]" /></>;
-
-/** One line, no form and no AI: "250 auto to college". */
-function QuickNote() {
-  const { act, show } = useFinance();
-  const [text, setText] = useKept("finance.quick", "");
-  const [busy, setBusy] = useState(false);
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    if (!text.trim() || busy) return;
-    setBusy(true);
-    const done = await act<{ entries: MoneyEntry[] }>("quick", { text }, ({ entries: [entry] }) => ({
-      title: `${entry.what}, ${show(entry.amount)}`, body: `${entry.kind === "income" ? "Came in" : "Spent"}: ${entry.category}`,
-    }));
-    setBusy(false);
-    if (done) setText("");
-  }
-  return (
-    <form onSubmit={submit} className="flex flex-col gap-1.5">
-      <label htmlFor="quick" className="sr-only">Write something down</label>
-      <div className="flex gap-2">
-        <input id="quick" value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" placeholder="250 auto to college"
-          className="h-12 min-w-0 flex-1 rounded-xl border border-control bg-surface px-4 text-[16px] placeholder:text-muted focus:border-accent focus:outline-none focus:ring-3 focus:ring-accent/20" />
-        <Button type="submit" variant="primary" size="lg" className="h-12 px-6" disabled={!text.trim() || busy}>{busy ? <Spinner /> : "Write down"}</Button>
-      </div>
-      <p className="text-[13px] text-muted">The amount and what it was for. Start with + for money that came in. Or tell Argus in a chat, in your own words.</p>
-    </form>
-  );
-}
-
-function MonthBar({ state, onGo }: { state: FinanceState; onGo: (m: string) => void }) {
-  const { open } = useFinance();
-  const m = state.overview.month;
-  return (
-    <div className="flex items-center gap-1">
-      <IconButton label="Month before" disabled={m <= state.first} onClick={() => onGo(shiftMonth(m, -1))} className="-ml-2"><ChevronLeft size={19} /></IconButton>
-      <h2 aria-live="polite" className="min-w-[9.5rem] text-center text-[18px] font-semibold tracking-[-0.01em]">{monthName(m)}</h2>
-      <IconButton label="Next month" disabled={m >= state.now} onClick={() => onGo(shiftMonth(m, 1))}><ChevronRight size={19} /></IconButton>
-      {m !== state.now && <Button variant="ghost" size="sm" onClick={() => onGo(state.now)}>This month</Button>}
-      <Button variant="ghost" size="sm" className="ml-auto" title="Change the currency" aria-label={`Currency: ${state.currency}. Change it`} onClick={() => open({ kind: "currency" })}>{state.currency}</Button>
-    </div>
-  );
-}
-
-function Tile({ label, value, children, lead }: { label: string; value: string; children?: ReactNode; lead?: boolean }) {
-  return (
-    <div className={cn("flex min-w-0 flex-col px-5 py-4", lead && "bg-subtle")}>
-      <div className="text-[13px] text-muted">{label}</div>
-      <div className={cn("font-semibold tracking-[-0.02em] [overflow-wrap:anywhere]", lead ? "text-[34px] leading-tight min-[1080px]:text-[40px]" : "text-[24px] leading-snug")}>{value}</div>
-      {children && <div className="mt-0.5 text-[13px] text-body">{children}</div>}
-    </div>
-  );
-}
-
-/** The one number that matters now, and the three behind it. */
-function Summary({ o }: { o: MoneyOverview }) {
-  const { show, whole, open } = useFinance();
-  const before = o.before && (o.current ? o.before.spentByNow : o.before.spent);
-  const gap = before === null ? null : o.spent - before;
-  const taken = o.safe && [o.safe.billsToCome > 0 && `${show(o.safe.billsToCome)} of bills`, o.safe.forGoals > 0 && `${show(whole(o.safe.forGoals))} for your goals`].filter(Boolean).join(" and ");
-  return (
-    <Card className="grid overflow-hidden min-[620px]:grid-cols-2 min-[1080px]:grid-cols-[1.7fr_1fr_1fr_1fr]">
-      {!o.current ? <Tile lead label="Left over" value={show(o.left)}>{o.setAside > 0 ? `After ${show(o.setAside)} put into goals` : "What came in, minus what you spent"}</Tile>
-        : !o.safe ? <Tile lead label="Safe to spend" value="Not known yet">Write down your income, or <button className="font-medium underline underline-offset-3" onClick={() => open({ kind: "budget" })}>set a budget for the month</button>.</Tile>
-        : <Tile lead label="Safe to spend" value={`${show(Math.max(0, whole(o.safe.perDay)))} a day`}>
-            {o.safe.total > 0 ? `${show(whole(o.safe.total))} for ${o.safe.daysLeft} day${o.safe.daysLeft === 1 ? "" : "s"}` : `${show(-whole(o.safe.total))} short this month`}{taken && `, with ${taken} already taken off`}. {o.safe.becauseOf === "budget" ? "By your budget." : "By your income."}
-          </Tile>}
-      <Tile label="Spent" value={show(o.spent)}>{gap === null ? "Nothing to compare with yet" : gap === 0 ? "The same as last month" : `${show(Math.abs(gap))} ${gap > 0 ? "more" : "less"} than ${o.current ? "by this day last month" : "the month before"}`}</Tile>
-      <Tile label="Came in" value={show(o.income)}>{o.safe && o.safe.incomeToCome > 0 ? `${show(o.safe.incomeToCome)} still to come` : null}</Tile>
-      {o.current ? <Tile label="Month will end at" value={o.forecast ? `about ${show(whole(o.forecast))}` : "Too early to say"}>{o.budget ? `Your budget is ${show(o.budget.limit)}` : o.forecast ? "Spent, at this pace" : "From the 5th on"}</Tile>
-        : <Tile label="Budget" value={o.budget ? show(o.budget.limit) : "None"}>{o.budget && (o.budget.left >= 0 ? `${show(o.budget.left)} under it` : `${show(-o.budget.left)} over it`)}</Tile>}
-    </Card>
-  );
-}
-
-function Alerts({ o }: { o: MoneyOverview }) {
-  const [all, setAll] = useState(false);
-  if (!o.alerts.length) return null;
-  const shown = all ? o.alerts : o.alerts.slice(0, 3);
-  const look = { bad: [AlertTriangle, "text-danger"], warn: [Clock, "text-gold"], info: [Info, "text-muted"] } as const;
-  return (
-    <Card aria-label="Worth knowing" className="px-5 py-3">
-      <ul className="flex flex-col gap-1.5">
-        {shown.map((a) => { const [Icon, color] = look[a.tone]; return <li key={a.text} className="flex items-start gap-2.5"><Icon size={17} className={cn("mt-0.5 shrink-0", color)} aria-hidden /><span className="min-w-0 [overflow-wrap:anywhere]">{a.text}</span></li>; })}
-      </ul>
-      {o.alerts.length > 3 && <button className="mt-2 text-[13px] text-muted underline underline-offset-3 hover:text-ink" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${o.alerts.length - 3} more`}</button>}
-    </Card>
-  );
+  return finance ? <FinanceContext.Provider value={finance}>{page}</FinanceContext.Provider> : page;
 }
