@@ -18,6 +18,7 @@ AGENTS = {
     "drive": ("drive", "drive", "asks before changes", "Finds and reads files in your Google Drive, saves new ones, makes folders, edits, organises, trashes and restores files, backs up storage and reports what could be cleaned up. Asks once per request before it changes anything."),
     "calendar": ("calendar", "calendar", "asks before changes", "Tells you what's on, where events clash and when you're free. Adds, moves and cancels events, sets reminders and repeats, invites people and answers invitations. Asks once per request, and shows who gets an email."),
     "email": ("email", "email", "asks before sending", "Finds and sums up emails in your Gmail, tells you what needs a reply and who hasn't answered. Writes, replies, forwards and saves drafts, archives, labels, deletes and restores. Shows you every address and the full text before anything is sent."),
+    "finance": ("finance", "finance", "no bank access", "Writes down what you spend and earn, makes budgets, keeps track of bills, savings goals and who owes whom, and tells you what is safe to spend. It can't reach a bank, card or payment app."),
 }
 TOOLSETS = {
     "web": ["web_search", "web_extract"],
@@ -28,6 +29,7 @@ TOOLSETS = {
     "drive": ["drive_search", "drive_read", "drive_report", "drive_create", "drive_create_folder", "drive_trash", "drive_restore", "drive_move", "drive_copy", "drive_edit_doc", "drive_edit_sheet", "drive_backup"],
     "calendar": ["calendar_events", "calendar_free", "calendar_add", "calendar_change", "calendar_delete", "calendar_reply"],
     "mail": ["mail_search", "mail_read", "mail_waiting", "mail_list", "mail_send", "mail_draft", "mail_sort", "mail_rule"],
+    "finance": ["money_add", "money_list", "money_change", "money_delete", "money_overview", "money_trends", "money_budget", "money_plan", "money_bills", "money_bill", "money_goal", "money_people", "money_afford", "money_import", "money_export", "money_undo"],
 }
 PROVIDERS = {k: p["label"] for k, p in registry.catalog()["providers"].items()}
 NAMES = {m["model"]: m["name"] for m in registry.catalog()["chat"]}
@@ -93,6 +95,8 @@ def guards() -> list[dict]:
          "active": "google-calendar" in enabled["calendar"] and ((_config("calendar").get("approvals") or {}).get("mode") == "manual")},
         {"name": "Email permission", "description": "No email goes out before you've seen every address and the full text. Each one needs its own yes.",
          "active": "google-mail" in enabled["email"] and ((_config("email").get("approvals") or {}).get("mode") == "manual")},
+        {"name": "No bank access", "description": "Finance has only its own notebook: no web, no payments. It refuses to keep card numbers, account numbers, PINs and codes.",
+         "active": (_config("finance").get("platform_toolsets") or {}).get("cli") == ["finance"] and "specialist-guard" in enabled["finance"]},
         {"name": "Settings guard", "description": "Argus can't read or change its own settings and logins, or work around a specialist that is down.",
          "active": "argus-guard" in enabled["orchestrator"]},
         {"name": "Trash", "description": "Nothing is erased until you erase it.", "active": True},

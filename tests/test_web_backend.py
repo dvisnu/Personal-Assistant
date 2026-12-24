@@ -274,6 +274,60 @@ class TranslateTest(unittest.TestCase):
 
 
 
+class FinanceTest(unittest.TestCase):
+    """The Finance page's routes. The rules themselves: tests/test_finance.py."""
+
+    def setUp(self):
+        from fastapi.testclient import TestClient
+        from backend import app as A
+        from backend.finance import Finance
+        self.tmp = tempfile.TemporaryDirectory()
+        self.client = TestClient(A.app, base_url="http://127.0.0.1:8765", headers={"X-Argus-Client": "web"})
+        for name, value in (("finance", Finance(Path(self.tmp.name), now=lambda: datetime(2026, 12, 20), guess_currency=lambda: self.currency)),):
+            p = mock.patch.object(A, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        ready = mock.patch.object(A.models, "ready", lambda: True)
+        ready.start()
+        self.addCleanup(ready.stop)
+        self.addCleanup(self.tmp.cleanup)
+        self.currency = "INR"
+
+    def do(self, action, status=200, **body):
+        r = self.client.post(f"/api/finance/{action}", json=body)
+        self.assertEqual(r.status_code, status, r.text)
+        return r.json()
+
+    def test_a_day_on_the_page(self):
+        change = self.do("quick", text="250 auto to college")["change"]
+        self.do("budgets", budgets=[{"category": "Transport", "amount": "300"}])
+        s = self.client.get("/api/finance").json()
+        self.assertEqual((s["currency"], s["now"], s["entries"][0]["what"], s["overview"]["categories"][0]["percent"], s["overview"]["setAside"]), ("INR", "2026-12", "Auto to college", 83, 0))
+        self.assertEqual(self.client.get("/api/finance/find?q=auto").json()["count"], 1)
+        self.do("undo", change=change)
+        self.assertEqual(self.client.get("/api/finance?month=2026-12").json()["entries"], [])
+
+    def test_statement_is_shown_first(self):
+        import base64
+        data = base64.b64encode(b"Date,Payee,Amount\n2026-12-01,Zed,-40\n2026-12-02,Boss,900\n").decode()
+        seen = self.do("statement-look", data=data)
+        self.assertEqual((seen["new"], self.client.get("/api/finance").json()["entries"]), (2, []))
+        self.assertEqual(self.do("statement-save", data=data, id=seen["id"])["written"], 2)
+        self.do("statement-look", 400, data="not base64!")
+
+    def test_mistakes_are_explained(self):
+        self.assertIn("card number", self.do("quick", 400, text="50 4111 1111 1111 1111")["error"])
+        self.do("nonsense", 400)
+        self.assertEqual(self.client.get("/api/finance?month=2026-13").status_code, 400)
+        self.assertEqual(self.client.post("/api/finance/quick", json={"text": "5 tea"}, headers={"X-Argus-Client": ""}).status_code, 403)
+
+    def test_an_unknown_currency_is_asked_for(self):
+        self.currency = None
+        self.assertEqual(self.client.get("/api/finance").json(), {"currency": None, "now": "2026-12"})
+        self.do("currency", currency="eur")
+        self.assertEqual(self.client.get("/api/finance").json()["currency"], "EUR")
+
+
 class DriveApprovalTest(unittest.TestCase):
     def test_saving_to_drive_names_the_file(self):
         shape = H._approval_shape({"description": "create a new Google Doc in your Google Drive: 'Argus/News/Cars' (10 characters). "
@@ -327,6 +381,12 @@ class DriveApprovalTest(unittest.TestCase):
         self.assertNotIn("code", sort)
         joined = H._approval_shape({"description": "send from your Gmail: 'A'\nTo: a.\nText:\nக்\\u200cஷ"}, "email")
         self.assertEqual(joined["code"], "க்\u200cஷ")
+
+    def test_finance_cards(self):
+        one = H._approval_shape({"description": "delete from your finance notebook: 'Ravi’s pizza, ₹850, 2026-12-20'\nYou can undo this."}, "argus")
+        self.assertEqual((one["agent"], one["action"], one["path"], one["detail"]), ("finance", "delete", "Ravi’s pizza, ₹850, 2026-12-20", "You can undo this."))
+        many = H._approval_shape({"description": "add to your finance notebook: '143 payments from a statement'\nFrom bank/dec.csv.\nmove file 'x' to the trash"}, "finance")
+        self.assertEqual((many["action"], many["path"], many["detail"]), ("add", "143 payments from a statement", "From bank/dec.csv.\nmove file 'x' to the trash"))
 
     def test_a_script_shows_its_code_and_is_never_called_a_delete(self):
         shape = H._approval_shape({"request_id": "r1", "pattern_key": "execute_code", "command": "execute_code <<'PY'\nprint('a')\nx = 1\nPY",

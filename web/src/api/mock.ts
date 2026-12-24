@@ -6,10 +6,11 @@
 import type { Api } from "./client";
 import { ApiError } from "./client";
 import { applyToReply } from "./reduce";
+import financeDemo from "./finance-demo.json";
 import { SOULS } from "./souls";
 import type {
   AgentId, AgentInfo, ApprovalRequest, AssistantMessage, BudgetLine, ChatSummary, DriveStatus, Citation,
-  FileContent, FileEntry, FileKind, FileReport, LatestRun, Message, RunEvent, SearchHit,
+  FileContent, FileEntry, FileKind, FileReport, FinanceState, LatestRun, Message, RunEvent, SearchHit,
   ModelInfo, ModelsState, SearchMode, TraceStep, TrashItem,
 } from "./types";
 
@@ -306,6 +307,9 @@ const AGENTS: AgentInfo[] = [
   { id: "email", name: "email", subtitle: "asks before sending", job: "Finds and sums up emails in your Gmail, tells you what needs a reply and who hasn't answered. Writes, replies, forwards and saves drafts, archives, labels, deletes and restores. Shows you every address and the full text before anything is sent.",
     models: ["Nemotron 3 Ultra · NVIDIA", "Nemotron 3 Ultra · OpenRouter"], tools: ["mail_search", "mail_read", "mail_waiting", "mail_list", "mail_send", "mail_draft", "mail_sort", "mail_rule"],
     soulPath: "agents/email/SOUL.md", soul: SOULS.email },
+  { id: "finance", name: "finance", subtitle: "no bank access", job: "Writes down what you spend and earn, makes budgets, keeps track of bills, savings goals and who owes whom, and tells you what is safe to spend. It can't reach a bank, card or payment app.",
+    models: ["Nemotron 3 Ultra · NVIDIA", "Nemotron 3 Ultra · OpenRouter"], tools: ["money_add", "money_list", "money_change", "money_delete", "money_overview", "money_trends", "money_budget", "money_plan", "money_bills", "money_bill", "money_goal", "money_people", "money_afford", "money_import", "money_export", "money_undo"],
+    soulPath: "agents/finance/SOUL.md", soul: SOULS.finance },
 ];
 
 // ---------------------------------------------------------------- chats
@@ -555,7 +559,7 @@ const demoModels: ModelsState = {
     demoAgent("argus", "Argus", [...NEMOTRON, "gemini-3.5-flash-lite"]), demoAgent("research", "research", [...NEMOTRON, "gemini-3.5-flash-lite"]),
     demoAgent("knowledge", "knowledge", NEMOTRON, true), demoAgent("files", "files", NEMOTRON, true), demoAgent("news", "news", NEMOTRON),
     demoAgent("weather", "weather", ["gemini-3.5-flash-lite", "nemotron-3-ultra"]), demoAgent("drive", "drive", NEMOTRON, true),
-    demoAgent("calendar", "calendar", NEMOTRON, true), demoAgent("email", "email", NEMOTRON, true),
+    demoAgent("calendar", "calendar", NEMOTRON, true), demoAgent("email", "email", NEMOTRON, true), demoAgent("finance", "finance", NEMOTRON, true),
   ],
   chat: [
     demoModel("nemotron-3-ultra", "Nemotron 3 Ultra", "nvidia", "NVIDIA", 1_000_000),
@@ -712,6 +716,14 @@ export const mockApi: Api = {
     connect: () => demoOnly(),
     disconnect: () => demoOnly(),
   },
+  finance: { // made-up numbers from the real code (tests/make_finance_demo.py); nothing can be changed here
+    state: () => delay(financeDemo as unknown as FinanceState),
+    find: (text) => {
+      const entries = (financeDemo as unknown as FinanceState).entries.filter((e) => `${e.what} ${e.category}`.toLowerCase().includes(text.toLowerCase()));
+      return delay({ entries, count: entries.length, spent: 0, income: 0 });
+    },
+    act: () => Promise.reject(new ApiError("This is demo mode. Start the backend to keep your own numbers.", 503)),
+  },
   agents: {
     list: () => delay(AGENTS),
     budget() {
@@ -725,6 +737,7 @@ export const mockApi: Api = {
     },
     guards: () => delay([
       { name: "Specialist guard", description: "A specialist can only use its own tools.", active: true },
+      { name: "No bank access", description: "Finance has only its own notebook: no web, no payments. It refuses to keep card numbers, account numbers, PINs and codes.", active: true },
       { name: "Sandbox", description: "Knowledge and files can't reach outside storage/ or into the trash.", active: true },
       { name: "Approval", description: "Delete and overwrite wait for your yes. With nobody there, they're blocked.", active: true },
       { name: "Side-door guard", description: "Argus's terminal can't touch storage/: changes go through files.", active: true },

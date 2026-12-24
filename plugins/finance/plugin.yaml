@@ -1,0 +1,14 @@
+name: finance
+label: Finance
+kind: standalone
+version: 0.1.0
+author: Visnu
+description: >
+  A private money notebook in one SQLite file (settings.root/.finance/finance.db): spending, income,
+  budgets, bills, savings goals, split costs, reports and CSV bank statements the user downloaded.
+  It has no network code and no way to reach a bank, a card or a payment app. A pre_tool_call hook
+  asks the user before deleting, importing, or changing more than 5 entries at once; those tools refuse
+  to run without that step. Everything can be undone. Needs the drive plugin's files next to it (permission.py).
+requires_hermes: ">=0.23.0"
+provides_tools: [money_add, money_list, money_change, money_delete, money_overview, money_trends, money_budget, money_plan, money_bills, money_bill, money_goal, money_people, money_afford, money_import, money_export, money_undo]
+provides_hooks: [pre_tool_call]

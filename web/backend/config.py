@@ -36,6 +36,7 @@ _load_package("file_ops", PLUGINS / "file-ops")
 _load_package("knowledge_base", PLUGINS / "knowledge-base")
 _load_package("drive_plugin", PLUGINS / "drive")
 _load_package("aws_costs", PLUGINS / "aws-costs")
+_load_package("finance_core", PLUGINS / "finance")
 _load_package("argus_models", REPO / "models")
 fs = importlib.import_module("file_ops.fs")
 docx = importlib.import_module("file_ops.docx")
@@ -45,6 +46,8 @@ cohere = importlib.import_module("knowledge_base.cohere")
 gws = importlib.import_module("drive_plugin.gws")
 layout = importlib.import_module("drive_plugin.layout")
 ledger = importlib.import_module("aws_costs.ledger")  # every AWS call, for the costs on the Models page
+finance_money, finance_book, finance_reports, finance_statement, finance_export = (
+    importlib.import_module(f"finance_core.{name}") for name in ("money", "book", "reports", "statement", "export"))
 registry = importlib.import_module("argus_models.registry")  # which model each agent uses
 
 

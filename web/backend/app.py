@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from . import agents
 from .config import REPO, gws
 from .drive import ConnectError, Drive
+from .finance import Finance
 from .hermes import Hermes, HermesError
 from .models import Models, ModelsError
 from .search import Search, usage
@@ -23,6 +24,7 @@ storage = Storage()
 search = Search()
 hermes = Hermes()
 drive = Drive()
+finance = Finance()
 models = Models(on_embedding=search.reload)
 DIST = REPO / "web" / "dist"
 
@@ -265,6 +267,23 @@ async def gmail_connect():
 @app.post("/api/gmail/cancel", status_code=204)
 async def gmail_cancel():
     await run(drive.cancel, "gmail")
+
+
+# ---------------------------------------------------------------- finance
+
+@app.get("/api/finance")
+async def finance_state(month: str = ""):
+    return await run(finance.state, month)
+
+
+@app.get("/api/finance/find")
+async def finance_find(q: str):
+    return await run(finance.find, q)
+
+
+@app.post("/api/finance/{action}")
+async def finance_do(action: str, body: dict[str, Any]):
+    return await run(finance.do, action, body)
 
 
 # ---------------------------------------------------------------- models

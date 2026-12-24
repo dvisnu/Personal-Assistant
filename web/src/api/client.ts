@@ -1,5 +1,5 @@
 import type {
-  AgentInfo, BudgetLine, CalendarStatus, ChatSummary, DeleteResult, DriveStatus, FileContent, FileEntry,
+  AgentInfo, BudgetLine, CalendarStatus, ChatSummary, DeleteResult, DriveStatus, FileContent, FileEntry, FinanceState, MoneyEntry,
   AwsCosts, Guard, IndexStatus, LatestRun, Message, ModelsState, RunEvent, SearchHit, SearchMode, Skill, SystemStatus, TrashItem,
 } from "./types";
 
@@ -43,6 +43,14 @@ export interface Api {
     status(): Promise<CalendarStatus>;
     connect(): Promise<{ url: string }>;
     cancel(): Promise<void>;
+  };
+  finance: {
+    /** month: YYYY-MM, or "" for this month. */
+    state(month: string): Promise<FinanceState>;
+    /** In every month. */
+    find(text: string): Promise<{ entries: MoneyEntry[]; count: number; spent: number; income: number }>;
+    /** Every change, by name (web/backend/finance.py). Most answer with `change`, the number undo takes. */
+    act<T = { change?: number }>(action: string, body: Record<string, unknown>): Promise<T>;
   };
   agents: {
     list(): Promise<AgentInfo[]>;
@@ -180,6 +188,11 @@ export const liveApi: Api = {
     status: () => call("GET", "/api/gmail"),
     connect: () => call("POST", "/api/gmail/connect"),
     cancel: () => call("POST", "/api/gmail/cancel"),
+  },
+  finance: {
+    state: (month) => call("GET", `/api/finance?${q({ month })}`),
+    find: (text) => call("GET", `/api/finance/find?${q({ q: text })}`),
+    act: (action, body) => call("POST", `/api/finance/${action}`, body),
   },
   agents: {
     list: () => call("GET", "/api/agents"),

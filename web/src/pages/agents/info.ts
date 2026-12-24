@@ -3,12 +3,12 @@ import type { AgentId } from "../../api/types";
 /** The team, grouped by what it can touch. */
 export const LANES: { title: string; about: string; agents: AgentId[] }[] = [
   { title: "On the web", about: "Facts, headlines and forecasts", agents: ["research", "news", "weather"] },
-  { title: "On this PC", about: "Your documents in storage/", agents: ["knowledge", "files"] },
+  { title: "On this PC", about: "Your documents and your money notebook", agents: ["knowledge", "files", "finance"] },
   { title: "In your Google account", about: "Your Drive, calendar and inbox", agents: ["drive", "calendar", "email"] },
 ];
 
 /** These read private text, so they stay away from Google's free models. */
-export const READS_YOUR_FILES: AgentId[] = ["knowledge", "files", "drive", "calendar", "email"];
+export const READS_YOUR_FILES: AgentId[] = ["knowledge", "files", "drive", "calendar", "email", "finance"];
 
 /** Each tool in plain words. asks: it waits for your yes. A tool that isn't here is shown by its code name only. */
 export const TOOLS: Record<string, { does: string; asks?: true }> = {
@@ -56,6 +56,22 @@ export const TOOLS: Record<string, { does: string; asks?: true }> = {
   mail_draft: { does: "Saves a draft", asks: true },
   mail_sort: { does: "Archives, labels, deletes", asks: true },
   mail_rule: { does: "Makes an inbox rule", asks: true },
+  money_add: { does: "Writes down what you spent or earned" },
+  money_list: { does: "Finds entries and their total" },
+  money_change: { does: "Corrects entries; more than 5 at once asks", asks: true },
+  money_delete: { does: "Deletes entries, bills or goals", asks: true },
+  money_overview: { does: "Shows how a month is going" },
+  money_trends: { does: "Compares the last months" },
+  money_budget: { does: "Sets your limits" },
+  money_plan: { does: "Suggests a budget" },
+  money_bills: { does: "Shows what is due and what it costs a year" },
+  money_bill: { does: "Keeps your list of bills" },
+  money_goal: { does: "Keeps your savings goals" },
+  money_people: { does: "Keeps track of who owes whom" },
+  money_afford: { does: "Works out if and when you can afford it" },
+  money_import: { does: "Reads a bank statement (CSV) from storage/; saving it asks", asks: true },
+  money_export: { does: "Writes a month into storage/finance/" },
+  money_undo: { does: "Takes a change back" },
 };
 
 export const TRY: Record<AgentId, string[]> = {
@@ -68,4 +84,5 @@ export const TRY: Record<AgentId, string[]> = {
   drive: ["What could I clean up in my Drive?", "Back up storage/ to Drive"],
   calendar: ["What's on this week?", "When am I free on Friday afternoon?"],
   email: ["What needs a reply?", "Who hasn't answered me yet?"],
+  finance: ["I spent 200 on lunch and 60 on an auto", "How is my budget this month?"],
 };

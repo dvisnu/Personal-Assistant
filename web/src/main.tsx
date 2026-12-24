@@ -12,6 +12,7 @@ import { Page, Shell } from "./components/Shell";
 import { ChatIndex, ChatPage } from "./chat/ChatPage";
 import { FilesPage } from "./pages/FilesPage";
 import { KnowledgePage } from "./pages/KnowledgePage";
+import { FinancePage } from "./pages/FinancePage";
 import { AgentsPage } from "./pages/AgentsPage";
 import { ConnectionsPage } from "./pages/ConnectionsPage";
 import { ModelsPage } from "./pages/ModelsPage";
@@ -29,6 +30,7 @@ const router = createBrowserRouter([
         element: <Page />,
         children: [
           { path: "knowledge", element: <KnowledgePage /> },
+          { path: "finance", element: <FinancePage /> },
           { path: "models", element: <ModelsPage /> },
           { path: "connections", element: <ConnectionsPage /> },
         ],

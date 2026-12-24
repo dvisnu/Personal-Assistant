@@ -9,5 +9,6 @@ import weather from "../../../agents/weather/SOUL.md?raw";
 import drive from "../../../agents/drive/SOUL.md?raw";
 import calendar from "../../../agents/calendar/SOUL.md?raw";
 import email from "../../../agents/email/SOUL.md?raw";
+import finance from "../../../agents/finance/SOUL.md?raw";
 
-export const SOULS = { argus, research, knowledge, files, news, weather, drive, calendar, email } as const;
+export const SOULS = { argus, research, knowledge, files, news, weather, drive, calendar, email, finance } as const;

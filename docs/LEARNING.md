@@ -1173,3 +1173,31 @@ The audit log was empty.
   page says so. If nobody could be reached, it isn't saved, because it wasn't checked.
 - **Asked often, so make it cheap.** The gate runs on every request. Reading the settings files again each time was slow, so we remember
   them until the file changes. (A name for this: a **cache**.)
+
+## Lesson 27: The Finance agent (`plugins/finance/`, `agents/finance/`, the Finance page)
+
+- **Agent or skill?** A skill is a page of instructions that Argus reads. It would still have Argus's terminal and web access. An agent has
+  its own short list of tools. "It can't reach my bank" has to be true, not just asked for, so it's an agent. (A name for giving only what
+  the job needs: **least privilege**.)
+- **The safest tool is the one that doesn't exist.** There is no "pay" tool, so no clever text can talk the agent into paying. A test also reads
+  our code and fails if anybody adds something that opens a network connection.
+- **0.1 + 0.2 isn't 0.3.** Try it in Python. Computers store most decimals slightly wrong, and over a year of coffees it shows. So we count whole
+  paise (**integers** in the smallest unit) and only put the decimal point in when showing an amount.
+- **Models write, programs count.** A language model guesses the next word, also in a sum. So the tools do every sum, and the agent repeats the
+  answer. The tools give it "₹850", never 85000, or one day it would tell you about eighty-five thousand rupees.
+- **Splitting 1,000 by three loses a paisa.** 333.33 three times is 999.99. Somebody has to get the odd one: here it's you. A test checks that the parts
+  always add up to the whole.
+- **What isn't spending?** Moving money to your savings account, taking cash out, paying off a card, a friend paying you back. Count those and every
+  report is wrong. They have their own kind, `transfer`.
+- **A real undo needs a diary.** Each change stores the rows before and after (a **journal**). Undo puts "before" back, but only if the row still looks
+  like "after". Otherwise undoing an old change would silently throw away a newer one.
+- **Look, then save, the same thing.** A bank statement is shown before it's saved. The preview has a fingerprint (a **hash**) of the file and the result. If
+  anything changed in between, saving is refused. So you never say yes to one thing and get another.
+- **A yes for each coffee is no yes at all.** If every small entry asked, you'd soon click yes without reading. So only deleting and importing ask. The rest
+  can be undone.
+- **The 31st isn't in every month.** Rent on 31 January is due on 28 February, and then on the 31st again. If you only remember the last date, it
+  stays on the 28th for ever. We store the day you meant.
+- **Look at it running.** All tests passed, and the first look at the page still found a half-hidden card number inside a shop's name, because a bank had
+  written it as `411111XXXXXX1111`. Now there's a test for that too.
+- **A pretend model.** To test the agent inside the real Hermes without paying, a small program played the model and asked for tools in a fixed order.
+  Hermes couldn't tell. It proves the wiring and the limits, not how well a real model follows the instructions. (A name for this: a **stub**.)

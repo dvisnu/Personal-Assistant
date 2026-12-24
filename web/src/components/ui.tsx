@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from "react";
 import {
-  AlertTriangle, BookOpen, CalendarDays, Check, CloudSun, Copy, FilePen, Globe, HardDrive, Mail, Newspaper, X, type LucideIcon,
+  AlertTriangle, BookOpen, CalendarDays, Check, CloudSun, Copy, FilePen, Globe, HardDrive, Mail, Newspaper, Wallet, X, type LucideIcon,
 } from "lucide-react";
 import type { AgentId } from "../api/types";
 import { useToast } from "../lib/context";
@@ -81,7 +81,7 @@ export function CopyButton({ text, label = "Copy", icon = 15, className, variant
 export const agentColor = (id: AgentId) => ({ "--c": `var(--color-${id})` }) as CSSProperties;
 
 const AGENT_ICON: Record<Exclude<AgentId, "argus">, LucideIcon> = {
-  research: Globe, news: Newspaper, weather: CloudSun, knowledge: BookOpen, files: FilePen, drive: HardDrive, calendar: CalendarDays, email: Mail,
+  research: Globe, news: Newspaper, weather: CloudSun, knowledge: BookOpen, files: FilePen, drive: HardDrive, calendar: CalendarDays, email: Mail, finance: Wallet,
 };
 
 export function AgentTile({ agent, size = 34, className }: { agent: AgentId; size?: number; className?: string }) {

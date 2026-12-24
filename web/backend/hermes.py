@@ -23,7 +23,7 @@ import httpx
 
 from .config import HERMES_URL, secret
 
-SPECIALISTS = ("research", "knowledge", "files", "news", "weather", "drive", "calendar", "email")
+SPECIALISTS = ("research", "knowledge", "files", "news", "weather", "drive", "calendar", "email", "finance")
 CITATION = re.compile(r"((?:[\w.-]+/)*[\w.-]+\.(?:md|txt|docx|pdf)):(\d+)(?:-\d+)?")
 KEEP_RUNS = 50  # finished runs kept in memory, for pages that reload
 REPORT_LINE = re.compile(r"^\s*(?:[-*]\s*)?(Done|Not done|Undo)\s*:\s*(.+)$", re.I)
@@ -82,7 +82,7 @@ def _profiles(arguments) -> list[str]:
 
 
 # Two specialists at work: whose step is this? Their tools have different prefixes.
-_TOOL_OWNER = {"kb_": "knowledge", "fs_": "files", "drive_": "drive", "calendar_": "calendar", "mail_": "email", "news_": "news", "weather_": "weather"}
+_TOOL_OWNER = {"kb_": "knowledge", "fs_": "files", "drive_": "drive", "calendar_": "calendar", "mail_": "email", "money_": "finance", "news_": "news", "weather_": "weather"}
 
 
 def _owner(tool: str, default: str) -> str:
@@ -183,8 +183,18 @@ def _mail_shape(ev: dict, desc: str, m: re.Match) -> dict:
     }
 
 
+# How plugins/finance words its questions (__init__.py, _card).
+FINANCE = re.compile(r"(delete|change|add) (?:from|in|to) your finance notebook: '([^'\n]*)'\n")
+
+
 def _approval_shape(ev: dict, agent: str) -> dict:
     desc = str(ev.get("description") or ev.get("command") or "")
+    finance = FINANCE.match(desc)
+    if finance:
+        return {
+            "id": str(ev.get("request_id") or ev.get("prompt_id") or ev.get("approval_id") or uuid.uuid4().hex[:12]),
+            "agent": "finance", "action": finance.group(1), "path": finance.group(2), "detail": desc[finance.end():].strip(),
+        }
     mail = MAIL.match(desc)
     if mail:
         return _mail_shape(ev, desc, mail)

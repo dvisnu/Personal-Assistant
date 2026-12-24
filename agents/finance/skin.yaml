@@ -1,0 +1,8 @@
+# CLI look for the Finance agent (shown when chatting with it directly: hermes -p finance).
+name: finance
+description: Finance specialist
+
+branding:
+  agent_name: "Finance"
+  welcome: "Finance agent ready. Tell me what you spent, or ask how the month is going. I only keep a notebook on this PC: I can't reach your bank or cards."
+  response_label: " ▤ Finance "

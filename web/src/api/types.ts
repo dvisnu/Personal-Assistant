@@ -2,7 +2,7 @@
 // Shapes follow what the Python code already returns (plugins/file-ops/fs.py,
 // plugins/knowledge-base/kb.py) and Hermes's Runs API events, simplified.
 
-export type AgentId = "argus" | "research" | "knowledge" | "files" | "news" | "weather" | "drive" | "calendar" | "email";
+export type AgentId = "argus" | "research" | "knowledge" | "files" | "news" | "weather" | "drive" | "calendar" | "email" | "finance";
 
 // ---------- Files (storage/) ----------
 
@@ -110,6 +110,97 @@ export interface Guard {
   name: string;
   description: string;
   active: boolean;
+}
+
+// ---------- Finance ----------
+// Every amount is a whole number of the smallest unit (paise, cents): 1250 = 12.50. See `decimals`.
+
+export type EntryKind = "expense" | "income" | "transfer";
+
+export interface MoneyEntry {
+  id: number;
+  kind: EntryKind;
+  amount: number;
+  /** What you paid in all, if others owe you a part of it. */
+  paid: number | null;
+  date: string; // YYYY-MM-DD
+  category: string;
+  what: string;
+}
+
+export interface CategorySpend {
+  category: string;
+  spent: number;
+  limit: number | null;
+  left: number | null;
+  percent: number | null;
+  /** In a normal month. null: no full month yet. */
+  usual: number | null;
+}
+
+export interface DuePayment { bill: number; name: string; kind: "expense" | "income"; amount: number; category: string; every: string; due: string; days: number; /** The next one of this bill: the only one you can pay now. */ first: boolean }
+export interface Bill { id: number; name: string; kind: "expense" | "income"; amount: number; category: string; every: string; due: string; perYear: number }
+export interface Goal { id: number; name: string; target: number; saved: number; missing: number; by: string | null; perMonth: number | null; percent: number; late: boolean }
+
+export interface MoneyOverview {
+  month: string; // YYYY-MM
+  current: boolean;
+  day: number;
+  days: number;
+  spent: number;
+  income: number;
+  setAside: number;
+  left: number;
+  categories: CategorySpend[];
+  budget: { limit: number; spent: number; left: number; percent: number } | null;
+  before: { month: string; spent: number; spentByNow: number } | null;
+  forecast: number | null;
+  /** What can still be spent after the bills to come and your goals. null: no income and no budget yet. */
+  safe: { total: number; perDay: number; daysLeft: number; becauseOf: "income" | "budget"; billsToCome: number; forGoals: number; incomeToCome: number } | null;
+  due: DuePayment[];
+  goals: Goal[];
+  people: { person: string; balance: number; last: string }[]; // balance > 0: they owe you
+  alerts: { tone: "bad" | "warn" | "info"; text: string }[];
+}
+
+export interface FinanceState {
+  /** null: Windows didn't say which one, so you pick it first. Then nothing else is here yet. */
+  currency: string | null;
+  decimals: number;
+  now: string;
+  first: string; // the first month with something in it
+  overview: MoneyOverview;
+  entries: MoneyEntry[];
+  bills: { bills: Bill[]; perYear: number; perMonth: number; maybe: { name: string; amount: number; category: string; times: number; last: string; perYear: number }[] };
+  trends: { month: string; spent: number; income: number }[];
+  categories: { expense: string[]; income: string[] };
+  every: string[];
+}
+
+export interface BudgetPlan {
+  income: number;
+  incomeFrom: string;
+  save: number;
+  categories: { category: string; limit: number; usual: number | null; type: "need" | "want" }[];
+  limit: number;
+  left: number | null;
+  basedOn: string;
+  notes: string[];
+}
+
+export interface StatementLook {
+  id: string;
+  from: string;
+  to: string;
+  new: number;
+  alreadyThere: number;
+  skippedRows: number;
+  assumed: string[];
+  spent: number;
+  income: number;
+  ownAccounts: number;
+  unplaced: { what: string; kind: EntryKind; times: number; amount: number }[];
+  entries: (Omit<MoneyEntry, "id"> & { sure: boolean })[];
 }
 
 // ---------- Models ----------

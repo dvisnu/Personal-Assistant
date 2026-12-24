@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
 import { motion } from "motion/react";
-import { Cpu, Folder, Lock, Menu, MessageSquare, Monitor, Moon, PanelLeft, Plug, Plus, Search, SlidersHorizontal, Sun, X } from "lucide-react";
+import { Cpu, Folder, Lock, Menu, MessageSquare, Monitor, Moon, PanelLeft, Plug, Plus, Search, SlidersHorizontal, Sun, Wallet, X } from "lucide-react";
 import type { ChatSummary } from "../api/types";
 import { ChatStore, useActivity, type Activity } from "../chat/store";
 import { useApi, useToast } from "../lib/context";
@@ -95,7 +95,7 @@ function ChatsProvider({ children }: { children: ReactNode }) {
       },
       ended(id, reply) {
         const d = reply.delegation;
-        if (reply.report?.done.length || d?.agent === "files" || d?.also?.includes("files")) storageChanged();
+        if (reply.report?.done.length || [d?.agent, ...(d?.also ?? [])].some((a) => a === "files" || a === "finance")) storageChanged(); // finance: exports
         void refresh();
         if (away(id)) toast({ title: reply.status === "error" ? "Argus couldn't finish" : "Argus answered", body: reply.error, tone: reply.status === "error" ? "error" : "default", action: open(id) });
       },
@@ -142,6 +142,7 @@ export const NAV = [
   { to: "/chat", label: "Chat", icon: MessageSquare },
   { to: "/files", label: "Files", icon: Folder },
   { to: "/knowledge", label: "Knowledge", icon: Search },
+  { to: "/finance", label: "Finance", icon: Wallet },
   { to: "/agents", label: "Agents", icon: Cpu },
   { to: "/models", label: "Models", icon: SlidersHorizontal },
   { to: "/connections", label: "Connections", icon: Plug },

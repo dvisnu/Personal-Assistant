@@ -16,6 +16,7 @@ const WORKING: Record<AgentId, string> = {
   drive: "Drive is looking in your Google Drive…",
   calendar: "Calendar is looking at your calendar…",
   email: "Email is looking in your Gmail…",
+  finance: "Finance is looking in your notebook…",
 };
 
 /** ```lang … ``` with its own copy button. */

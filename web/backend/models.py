@@ -32,7 +32,7 @@ from .costs import Costs
 from .config import HERMES_HOME, cohere, gemini, read_env, registry
 
 KEY_SHAPE = re.compile(r"[A-Za-z0-9+/=_.:\-]{20,8192}")
-READS_YOUR_FILES = {"knowledge", "files", "drive", "calendar", "email"}
+READS_YOUR_FILES = {"knowledge", "files", "drive", "calendar", "email", "finance"}
 FOLDERS = {aid: folder for folder, (aid, *_rest) in AGENTS.items()}
 KB_SETTINGS = ".".join(registry.KB)
 TEST_TIMEOUT = 30

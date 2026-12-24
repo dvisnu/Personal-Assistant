@@ -81,6 +81,7 @@
   --color-drive: light-dark(#4c6011, #bbd66a);
   --color-calendar: light-dark(#a3203f, #ffa0ae);
   --color-email: light-dark(#5236a8, #bdaaff);
+  --color-finance: light-dark(#146c1c, #6fe07a);
 }
 
 /* The current agent colour (--c), washed out for a background. Its text on it passes 4.5:1. */

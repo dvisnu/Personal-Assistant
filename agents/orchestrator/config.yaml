@@ -37,7 +37,7 @@ skills:
 # around a specialist that is down.
 # Plugin CODE loads when the gateway starts: restart the gateway after changing this.
 plugins:
-  enabled: [hermes-mobile-app-connector, advanced-delegation, knowledge-base, file-ops, weather, news-feed, drive, google-calendar, google-mail, argus-guard, aws-costs]
+  enabled: [hermes-mobile-app-connector, advanced-delegation, knowledge-base, file-ops, weather, news-feed, drive, google-calendar, google-mail, finance, argus-guard, aws-costs]
   # Same root as the knowledge profile (which one a call reads depends on the active profile).
   # delegate_to: in THIS profile the kb tools refuse and tell Argus to delegate. A SOUL rule
   # alone didn't stop Argus using them itself (Lesson 8.3); code does. Inside a knowledge
@@ -66,6 +66,9 @@ plugins:
     google-mail:
       settings:
         delegate_to: email
+    finance:
+      settings:
+        delegate_to: finance
 
 # Delegation: Argus picks a specialist per task. The model sees ONLY these names and
 # descriptions, so the description is the routing logic: say WHEN to use it.
@@ -90,6 +93,8 @@ delegation:
           description: "The user's Google Calendar: what's on, clashes, when they are free, when an event is; add events (also repeating, with reminders, guests or a video call), move, change or cancel them, invite people, answer invitations. Use for 'my calendar', 'am I free', 'what's on tomorrow', 'remind me on <date>', 'schedule', 'invite'."
         - name: email
           description: "The user's Gmail: what's new or important, find an email, answer from it, who hasn't replied; write, send, reply and forward emails, save drafts; archive, label, star, spam, delete or restore emails, make inbox rules. Use for 'my inbox', 'my email', 'did X write', 'reply to X', 'email X', 'draft a mail'. Not for calendar events (calendar), but it finds invitations that only arrived by email."
+        - name: finance
+          description: "The user's own money notebook: write down what they spent or earned, budgets (make, set, check), bills and subscriptions, savings goals, who owes whom, 'can I afford X', 'how much did I spend on X', monthly reports, reading a bank statement (CSV) in storage/. Use for 'I spent', 'I paid', 'my budget', 'my expenses', 'split with'. It has no access to a bank or card and can't pay. Not for prices, exchange rates or stock news (research), nor for what a contract or insurance document says (knowledge)."
   # Free tiers: Argus and research share one NVIDIA key (40 requests/min).
   # Default is 10 parallel children; 2 keeps a burst from hitting the limit.
   max_concurrent_children: 2

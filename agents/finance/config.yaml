@@ -1,0 +1,32 @@
+# Finance agent = Hermes profile "finance" (%LOCALAPPDATA%\hermes\profiles\finance).
+# Created with: hermes profile create finance --description "Keeps the user's money notebook: spending, budgets, bills, goals. No bank access."
+# Applied by: python scripts/deploy.py finance
+
+# No model here on purpose: you pick it on the Models page (models/choices.json).
+
+# Least privilege: only the money_* tools (plugins/finance), over one notebook on this PC. No web, no terminal, no email,
+# no other files: it can't reach a bank, a card or a payment app, and has no way to send your numbers anywhere
+# except to the AI model you picked.
+platform_toolsets:
+  cli: [finance]
+
+tools:
+  tool_search:
+    enabled: "off"
+
+# finance also uses permission.py from the drive plugin's folder, but drive itself stays off here.
+plugins:
+  enabled: [specialist-guard, finance, aws-costs]
+  disabled: [hermes-mobile-app-connector]
+  # The notebook is <root>/.finance/finance.db; statements are read from, and reports written to, this folder only.
+  entries:
+    finance:
+      settings:
+        root: "{{repo}}/storage"
+
+# manual = the permission prompt always reaches a person. Never "off" or "smart" here.
+approvals:
+  mode: manual
+
+display:
+  skin: finance
