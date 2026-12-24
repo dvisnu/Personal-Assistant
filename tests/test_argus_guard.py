@@ -119,6 +119,23 @@ class Outage(unittest.TestCase):
         self.assertIsNone(self.o.check("s", "t", "terminal", {}))
 
 
+class Routing(unittest.TestCase):
+    def test_the_form_hermes_ignores_is_refused(self):
+        for args in ({"profile": "weather", "goal": "x"}, {"goal": "x"}, {"tasks": [{"goal": "x"}]}, {}, None, {"tasks": "nonsense"},
+                     {"tasks": [{"profile": "weather", "goal": "x"}, {"goal": "y"}]}, {"profile": "weather", "tasks": [{"goal": "x"}]}):
+            self.assertIn("INSIDE tasks", plugin.routing.check("delegate_task", args), args)
+
+    def test_the_right_form_and_other_tools_pass(self):
+        for args in ({"tasks": [{"profile": "weather", "goal": "x"}]}, {"tasks": '[{"profile": "drive", "goal": "x"}]'}, {"action": "list"}):
+            self.assertIsNone(plugin.routing.check("delegate_task", args), args)
+        self.assertIsNone(plugin.routing.check("web_search", {"query": "x"}))
+
+    def test_argus_is_taught_the_right_form(self):
+        soul = (PLUGINS.parent / "agents" / "orchestrator" / "SOUL.md").read_text(encoding="utf-8")
+        self.assertIn("delegate_task(tasks=[{", soul)
+        self.assertNotIn("delegate_task(profile", soul)
+
+
 class Hooks(unittest.TestCase):
     def test_wired_together(self):
         hooks, fake = {}, types.ModuleType("hermes_constants")

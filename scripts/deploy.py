@@ -15,10 +15,12 @@ Usage:
     python scripts/deploy.py               # deploy every agent
     python scripts/deploy.py --dry-run     # show what would change, change nothing
     python scripts/deploy.py orchestrator  # deploy one agent
+    python scripts/deploy.py --fast        # write each config.yaml in one go (what setup does)
 """
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import os
 import shutil
@@ -99,6 +101,18 @@ def to_cli(value) -> str:
     return str(value)
 
 
+def saved_value(home: Path, key: str):
+    """What the profile's config.yaml says for a dotted key, or None. Reading the file is instant; every
+    `hermes config get` starts a whole program (1-10 seconds)."""
+    try:
+        node = yaml.safe_load((home / "config.yaml").read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError):
+        return None
+    for part in key.split("."):
+        node = node.get(part) if isinstance(node, dict) else None
+    return node
+
+
 def is_current(profile: str | None, key: str, wanted) -> bool:
     """Does Hermes already hold `wanted` for `key`? Compares the parsed value AND the raw text:
     `config get` prints strings unquoted, and PyYAML reads a bare off/on/yes/no as a boolean,
@@ -115,12 +129,14 @@ def is_current(profile: str | None, key: str, wanted) -> bool:
         return False
 
 
-def deploy_config(profile: str | None, config_file: Path, dry_run: bool) -> int:
+def deploy_config(profile: str | None, home: Path, config_file: Path, dry_run: bool) -> int:
     config = yaml.safe_load(config_file.read_text(encoding="utf-8")) or {}
     wanted = expand(registry.with_choices(config_file.parent.name, config))  # the Models page wins
     changes = 0
     for key, value in flatten(wanted):
-        if is_current(profile, key, value):
+        saved = saved_value(home, key)
+        # The same value of the same type is certain (in Python True == 1). Anything else: Hermes decides.
+        if (saved is not None and type(saved) is type(value) and saved == value) or is_current(profile, key, value):
             print(f"    = {key}")
             continue
         changes += 1
@@ -131,6 +147,37 @@ def deploy_config(profile: str | None, config_file: Path, dry_run: bool) -> int:
         if result.returncode != 0:
             sys.exit(f"    x {key} failed:\n{result.stdout}{result.stderr}")
         print(f"    ~ {key} updated")
+    return changes
+
+
+def write_config(home: Path, config_file: Path) -> int:
+    """The same settings, written into config.yaml in one go (--fast). For setup: `hermes config set` starts
+    Hermes once per setting, 15 minutes for a new install. Hermes doesn't check the names here, and comments in
+    the file are lost, so a copy of the old one is kept."""
+    path = home / "config.yaml"
+    old = yaml.safe_load(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    wanted = expand(registry.with_choices(config_file.parent.name, yaml.safe_load(config_file.read_text(encoding="utf-8")) or {}))
+    new = copy.deepcopy(old or {})
+    changes = 0
+    for key, value in flatten(wanted):
+        *parents, last = key.split(".")
+        node = new
+        for part in parents:
+            if not isinstance(node.get(part), dict):
+                node[part] = {}
+            node = node[part]
+        if last not in node or type(node[last]) is not type(value) or node[last] != value:
+            node[last] = value
+            changes += 1
+            print(f"    ~ {key} updated")
+    if changes:
+        if path.is_file():
+            backups = home / "backups" / "deploy"
+            backups.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, backups / f"config-{datetime.now():%Y%m%d-%H%M%S}.yaml")
+        tmp = path.with_name("config.yaml.argus-tmp")
+        tmp.write_text(yaml.safe_dump(new, sort_keys=False, allow_unicode=True), encoding="utf-8")
+        os.replace(tmp, path)  # all or nothing
     return changes
 
 
@@ -183,7 +230,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Deploy agents/ into Hermes.")
     parser.add_argument("agents", nargs="*", help="agent folders to deploy (default: all)")
     parser.add_argument("--dry-run", action="store_true", help="show changes without applying")
+    parser.add_argument("--fast", action="store_true", help="write all settings at once (setup uses this)")
     args = parser.parse_args()
+    if args.fast and args.dry_run:
+        parser.error("--fast and --dry-run don't go together")
 
     names = args.agents or sorted(p.name for p in AGENTS_DIR.iterdir() if p.is_dir())
     total = 0
@@ -204,7 +254,7 @@ def main() -> None:
         for source, relative_target in targets:
             total += deploy_file(home, source, relative_target, args.dry_run)
         if (folder / "config.yaml").exists():
-            total += deploy_config(profile, folder / "config.yaml", args.dry_run)
+            total += write_config(home, folder / "config.yaml") if args.fast else deploy_config(profile, home, folder / "config.yaml", args.dry_run)
 
     print(f"\n{total} change(s) {'pending' if args.dry_run else 'applied'}.")
     if total and not args.dry_run:

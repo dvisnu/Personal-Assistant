@@ -1,7 +1,7 @@
 # Model allocation
 
 **Which model each agent uses is now picked on the web UI's Models page.** The list of models is
-`models/catalog.yaml`; your choices are saved in `models/choices.json` and win over the defaults below
+`models/catalog.yaml`; your choices are saved in `models/choices.json` (only on your PC, not in git) and win over the defaults below
 (which are in `agents/<name>/config.yaml`). `scripts/deploy.py` respects them.
 
 ## AWS Bedrock (added 2026-12-24, paid)

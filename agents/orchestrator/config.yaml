@@ -114,6 +114,11 @@ delegation:
   # says "delegated..." and the real answer arrives later as a separate message (Lesson 10.1).
   gateway_mode: inline
 
+# One Hermes process serves Argus and every agent's profile. (Hermes turned this on by itself on the PC
+# Argus was built on; a new install must not depend on that.)
+gateway:
+  multiplex_profiles: true
+
 # Our custom look (agents/orchestrator/skin.yaml → skins/argus.yaml)
 display:
   skin: argus

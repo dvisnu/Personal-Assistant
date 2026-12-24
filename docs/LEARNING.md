@@ -1115,3 +1115,20 @@ The audit log was empty.
   that it can't look there, instead of answering "no such email".
 - **The stand-in was too kind, again.** Our pretend Gmail listed drafts with their subjects. The real one leaves them out unless you
   ask. All tests passed while the agent couldn't tell your drafts apart. The pretend one now leaves them out too.
+
+## Lesson 24: Somebody else's PC (`setup.cmd`, `start.cmd`, `scripts/setup.py`)
+
+- **"Works on my machine" hides steps.** The profiles, the delegation plugin and one Hermes setting existed only on this PC, because
+  they were once made by hand. The only way to find such gaps is to install into an empty folder and use the result.
+- **Your choices aren't the program.** `models/choices.json` was in git, so everybody would have started with our paid AWS models and
+  no key for them. Now git ignores it, and setup picks models that answer with the new user's own keys.
+- **Test a key before saving it.** Google answers a wrong key with error 400, the others with 401 or 403. Our first version knew only
+  401 and 403, and saved the wrong key.
+- **Safe to run twice.** Setup looks at what's there and does only the rest. (A word for this: **idempotent**.) So a broken
+  internet connection halfway costs nothing.
+- **Starting a program is slow.** `hermes config set` starts Hermes once per setting: about 15 minutes for all agents. Writing each file
+  once takes 45 seconds. We compared the calendar agent's settings made both ways: identical.
+- **A weaker model finds different bugs.** Our SOUL showed `delegate_task(profile=..., goal=...)`. Hermes reads the profile only inside
+  `tasks`, and ignores it anywhere else without a word. Claude wrote it correctly anyway; Gemini copied our example. The helper then ran
+  as a second Argus, without the specialist's limits. Now the examples are right, and `argus-guard/routing.py` refuses the wrong form.
+- **Silent is worse than broken.** That run still gave a weather answer that looked fine. Only the list of tools it used showed the problem.

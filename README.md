@@ -1,4 +1,4 @@
-# Personal Assistant (built on Hermes Agent)
+# Argus, a personal assistant (built on Hermes Agent)
 
 A multi-agent personal assistant. One **orchestrator** talks to the user and
 delegates work to **specialist agents** (research, knowledge, files, ...).
@@ -7,6 +7,35 @@ Runtime: [Hermes Agent](https://github.com/NousResearch/hermes-agent) by Nous Re
 installed natively on Windows. This repo holds our configuration **as code**:
 agent definitions, skills and MCP configs live here, under git, and a deploy
 script copies them into the Hermes home folder (`%LOCALAPPDATA%\hermes`).
+
+## Install it on your PC
+
+You need Windows 10 or 11 and a few GB of free disk space. Everything runs on your own PC; your files, keys and Google
+sign-in stay there. What you ask, and the text an agent reads to answer, goes to the AI model you choose.
+
+1. **Get the files.** `git clone https://github.com/dvisnu/Personal-Assistant.git`, or on GitHub: Code > Download ZIP,
+   then unzip it. Put the folder where it can stay: Argus stops working if you move it (run setup again if you do).
+2. **Get a key for an AI model.** At least one of these:
+
+   | Key | Cost | Good to know |
+   |---|---|---|
+   | [Google AI Studio](https://aistudio.google.com/apikey) | free | 15 requests a minute and about 500 a day; one question takes 4 to 10, so ask one thing at a time. Weaker at tasks with many steps. Google may use what it reads to improve its products |
+   | [NVIDIA](https://build.nvidia.com) and [OpenRouter](https://openrouter.ai/keys) | free | Nemotron 3 Ultra. It has been down on both since 2026-12-24 |
+   | [AWS Bedrock](https://console.aws.amazon.com/bedrock) (API keys) | paid, per use | Best results. Measured: about $0.05-0.10 per request with the models setup picks |
+
+3. **Double-click `setup.cmd`.** It installs Hermes Agent if you don't have it, asks for your keys, tests them, and sets up all
+   the agents. Without Hermes, allow about half an hour; with it, about 10 minutes. If it stops, run it again: it goes on where it left off. If Windows warns about an
+   unknown publisher, that's because the script isn't signed; you can read it first (`scripts/setup.ps1`, `scripts/setup.py`).
+4. **Double-click `start.cmd`.** Argus opens in your browser. Keep the window open while you use it.
+
+**Optional:** Google Drive, Calendar and Gmail, on the Connections page. The page walks you through a one-time registration with
+your own Google account.
+
+**Update:** close Argus, get the new files (`git pull`), and run `setup.cmd` again. Your keys, model choices and files are kept.
+
+**Already using Hermes?** Setup makes Argus its main agent. It asks first, and saves your old settings in Hermes's `backups` folder.
+
+**Only for you:** Argus has no login. Don't open its ports (8765, 8642) to other people.
 
 ## Architecture
 
@@ -47,6 +76,8 @@ script copies them into the Hermes home folder (`%LOCALAPPDATA%\hermes`).
 | `plugins/google-mail/` | `mail_search` / `mail_read` / `mail_waiting` / `mail_list` / `mail_send` / `mail_draft` / `mail_sort` / `mail_rule`, through Google's `gwscli`. Uses the permission and safety code in `plugins/drive/`, so both folders are needed |
 | `web/` | **Web UI** (React + TypeScript + Tailwind): Chat, Files, Knowledge, Agents, Connections. Without the backend it runs in demo mode on a copy of the sample files |
 | `web/server.py`, `web/backend/` | **Web UI backend** (FastAPI, 127.0.0.1:8765): files + trash via `fs.py`, search via `kb.py`, chat via Hermes's API server (127.0.0.1:8642) |
+| `setup.cmd`, `scripts/setup.ps1`, `scripts/setup.py` | One-time setup: Hermes, keys, models, profiles, web page. Safe to run again |
+| `start.cmd`, `scripts/start.ps1`, `scripts/start.py` | Starts Hermes (if needed) and the web UI, and opens the browser |
 | `scripts/deploy.py` | Applies `agents/` and `plugins/` to Hermes. Run with `--dry-run` first |
 | `scripts/make_sample_kb.py` | Writes made-up test documents into `storage/samples/` |
 | `tests/` | Unit tests (`python -m unittest discover tests`), routing eval, retrieval eval |
@@ -67,14 +98,7 @@ Then start a new Hermes session: SOUL and memory are loaded at session start.
 
 ## Web UI
 
-One-time setup (needs `API_SERVER_ENABLED=true` and an `API_SERVER_KEY` in Hermes's `.env`):
-
-```powershell
-python -m venv .venv; .venv\Scripts\pip install -r web\requirements.txt
-cd web; npm install
-```
-
-Run (two terminals):
+`start.cmd` runs the built page. To work on the UI itself, run it live instead (two terminals; needs Node.js, and `npm install` in `web/`):
 
 ```powershell
 .venv\Scripts\python web\server.py     # backend  -> http://127.0.0.1:8765

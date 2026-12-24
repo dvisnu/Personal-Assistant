@@ -1,12 +1,12 @@
 name: argus-guard
 label: Argus Guard
 kind: standalone
-version: 0.1.0
+version: 0.2.0
 author: Visnu
 description: >
   Limits for Argus itself (Lesson 19). settings.py: Argus's general tools can't read or change
   Hermes's own folder (settings, logins, databases) or run the hermes program. outage.py: when a
   specialist couldn't run, Argus can't work around it for the rest of that request: it has to
-  tell the user. Enabled only in Argus's profile.
+  tell the user. routing.py: a delegation must name its specialist. Enabled only in Argus's profile.
 requires_hermes: ">=0.23.0"
 provides_hooks: [pre_tool_call, post_tool_call]

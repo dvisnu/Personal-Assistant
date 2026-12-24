@@ -6,6 +6,9 @@
 auth.json
 client_secret*.json
 
+# --- Your picks on the Models page: yours, not part of the program ---
+models/choices.json
+
 # --- User files: the File agent's sandbox. Keep the folder, not its contents ---
 storage/*
 !storage/.gitkeep
