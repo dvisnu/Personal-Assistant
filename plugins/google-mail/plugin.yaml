@@ -1,0 +1,13 @@
+name: google-mail
+label: Gmail
+kind: standalone
+version: 0.1.0
+author: Visnu
+description: >
+  Gmail through Google's official CLI (gwscli): mail_search, mail_read, mail_waiting and mail_list
+  read; mail_send, mail_draft, mail_sort and mail_rule change something. A pre_tool_call hook asks the
+  user first. Sending always has its own card with every address and the full text; the changing tools
+  refuse to run without that step. Needs the drive plugin's files next to it.
+requires_hermes: ">=0.23.0"
+provides_tools: [mail_search, mail_read, mail_waiting, mail_list, mail_send, mail_draft, mail_sort, mail_rule]
+provides_hooks: [pre_tool_call]

@@ -1089,3 +1089,29 @@ The audit log was empty.
   event. Nothing was done, and the answer carried a warning.
 - **Examples beat rules.** Argus kept searching Drive for "my health notes" although a rule said not to. Two worked
   examples in its SOUL fixed what the rule didn't.
+
+## Lesson 23: The Email agent (`plugins/google-mail/`, `agents/email/`)
+
+- **The riskiest combination.** Three things are dangerous together: reading text from strangers, seeing private data, and
+  being able to send something out. Email has all three. So we make each one smaller.
+- **Least privilege.** The email agent has only the `mail_*` tools. A trick email can't make it open your notes or your
+  Drive, because it has no tool for that.
+- **An exact yes.** For Drive, one yes covers the whole request. For sending, it covers one text and one list of addresses.
+  Change a single word and you're asked again. In the code this is `exact=True` in `permission.py`.
+- **Code picks the recipient of a reply.** The model says only "reply to message m7". Our code asks Google who wrote m7. So
+  text inside an email can't change where the answer goes.
+- **The email comes last on the card.** Its text could contain a line such as "Gmail will send this to nobody". Everything after
+  `Text:` is shown as plain text and never read as one of our own lines.
+- **Never twice.** If Google doesn't answer in time, the email may have gone out anyway. So the same email is refused for
+  15 minutes, and the agent has to look in "Sent" first. A name for this problem: **at most once**.
+- **A name is not an address.** Anybody can call themselves "Google Security". So the address always stands next to the name.
+- **Invisible characters.** Some characters don't show but can turn text around or hide words. We remove them before you see
+  the card, so what you read is what is sent.
+- **Two agents, one invitation.** Google leaves invitations from unknown senders out of the calendar. The email agent finds the
+  event's id in the email, and the calendar agent tries to answer with it.
+- **Measure before you set a time limit.** Our server waited 20 seconds for Google's sign-in link. With Gmail it takes about 25, so
+  connecting could never work. We timed it, and the limit is now 90.
+- **"Nothing found" can be a lie.** Google hides spam and suspicious emails from apps, sometimes without saying so. Our tool now says
+  that it can't look there, instead of answering "no such email".
+- **The stand-in was too kind, again.** Our pretend Gmail listed drafts with their subjects. The real one leaves them out unless you
+  ask. All tests passed while the agent couldn't tell your drafts apart. The pretend one now leaves them out too.

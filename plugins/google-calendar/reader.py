@@ -52,6 +52,10 @@ class Seen:
                 while len(self.items) > self.limit:
                     self.items.popitem(last=False)
 
+    def knows(self, event_id) -> bool:
+        with self.lock:
+            return str(event_id or "").strip() in self.items
+
     def get(self, event_id) -> dict:
         with self.lock:
             calendar, event = self.items.get(str(event_id or "").strip(), ("", None))

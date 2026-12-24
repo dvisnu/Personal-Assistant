@@ -302,6 +302,9 @@ const AGENTS: AgentInfo[] = [
   { id: "calendar", name: "calendar", subtitle: "asks before changes", job: "Tells you what's on, where events clash and when you're free. Adds, moves and cancels events, sets reminders and repeats, invites people and answers invitations. Asks once per request, and shows who gets an email.",
     models: ["Nemotron 3 Ultra · NVIDIA", "Nemotron 3 Ultra · OpenRouter"], tools: ["calendar_events", "calendar_free", "calendar_add", "calendar_change", "calendar_delete", "calendar_reply"],
     soulPath: "agents/calendar/SOUL.md", soul: SOULS.calendar },
+  { id: "email", name: "email", subtitle: "asks before sending", job: "Finds and sums up emails in your Gmail, tells you what needs a reply and who hasn't answered. Writes, replies, forwards and saves drafts, archives, labels, deletes and restores. Shows you every address and the full text before anything is sent.",
+    models: ["Nemotron 3 Ultra · NVIDIA", "Nemotron 3 Ultra · OpenRouter"], tools: ["mail_search", "mail_read", "mail_waiting", "mail_list", "mail_send", "mail_draft", "mail_sort", "mail_rule"],
+    soulPath: "agents/email/SOUL.md", soul: SOULS.email },
 ];
 
 // ---------------------------------------------------------------- chats
@@ -551,7 +554,7 @@ const demoModels: ModelsState = {
     demoAgent("argus", "Argus", [...NEMOTRON, "gemini-3.5-flash-lite"]), demoAgent("research", "research", [...NEMOTRON, "gemini-3.5-flash-lite"]),
     demoAgent("knowledge", "knowledge", NEMOTRON, true), demoAgent("files", "files", NEMOTRON, true), demoAgent("news", "news", NEMOTRON),
     demoAgent("weather", "weather", ["gemini-3.5-flash-lite", "nemotron-3-ultra"]), demoAgent("drive", "drive", NEMOTRON, true),
-    demoAgent("calendar", "calendar", NEMOTRON, true),
+    demoAgent("calendar", "calendar", NEMOTRON, true), demoAgent("email", "email", NEMOTRON, true),
   ],
   chat: [
     demoModel("nemotron-3-ultra", "Nemotron 3 Ultra", "nvidia", "NVIDIA", 1_000_000),
@@ -682,6 +685,11 @@ export const mockApi: Api = {
     disconnect: () => demoOnly(),
   },
   calendar: {
+    status: () => delay({ state: "ready", guardReady: true, error: null, url: null }),
+    connect: () => demoOnly(),
+    cancel: () => delay(undefined),
+  },
+  gmail: {
     status: () => delay({ state: "ready", guardReady: true, error: null, url: null }),
     connect: () => demoOnly(),
     cancel: () => delay(undefined),

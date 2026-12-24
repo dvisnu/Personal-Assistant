@@ -23,7 +23,7 @@ import httpx
 
 from .config import HERMES_URL, secret
 
-SPECIALISTS = ("research", "knowledge", "files", "news", "weather", "drive", "calendar")
+SPECIALISTS = ("research", "knowledge", "files", "news", "weather", "drive", "calendar", "email")
 CITATION = re.compile(r"((?:[\w.-]+/)*[\w.-]+\.(?:md|txt|docx|pdf)):(\d+)(?:-\d+)?")
 KEEP_RUNS = 50  # finished runs kept in memory, for pages that reload
 REPORT_LINE = re.compile(r"^\s*(?:[-*]\s*)?(Done|Not done|Undo)\s*:\s*(.+)$", re.I)
@@ -82,7 +82,7 @@ def _profiles(arguments) -> list[str]:
 
 
 # Two specialists at work: whose step is this? Their tools have different prefixes.
-_TOOL_OWNER = {"kb_": "knowledge", "fs_": "files", "drive_": "drive", "calendar_": "calendar", "news_": "news", "weather_": "weather"}
+_TOOL_OWNER = {"kb_": "knowledge", "fs_": "files", "drive_": "drive", "calendar_": "calendar", "mail_": "email", "news_": "news", "weather_": "weather"}
 
 
 def _owner(tool: str, default: str) -> str:
@@ -161,8 +161,33 @@ def _calendar_shape(ev: dict, desc: str, m: re.Match) -> dict:
     }
 
 
+# How plugins/google-mail/changes.py starts its cards. The email itself comes last, after TEXT_MARK, so
+# nothing written in it can pose as one of our own lines.
+MAIL = re.compile(r"(send|save as a draft|sort|add a rule) (?:from|in) your Gmail: '([^'\n]*)'\n")
+MAIL_WARNING = re.compile(r"^Gmail will send this to .+$", re.M)
+TEXT_MARK = "\nText:\n"
+
+
+def _mail_shape(ev: dict, desc: str, m: re.Match) -> dict:
+    head, _, text = desc[m.end() - 1:].partition(TEXT_MARK)
+    mail = MAIL_WARNING.search(head)
+    detail = re.sub(r"\n{2,}", "\n", MAIL_WARNING.sub("", head)).strip()
+    # Hermes writes joiners (needed by emoji and Indian scripts) as codes: show the real character.
+    text = text.replace("\\u200d", "\u200d").replace("\\u200c", "\u200c")
+    if len(text) > MAX_CODE:
+        detail += f" WARNING: only the first {MAX_CODE:,} of {len(text):,} characters are shown."
+    return {
+        "id": str(ev.get("request_id") or ev.get("prompt_id") or ev.get("approval_id") or uuid.uuid4().hex[:12]),
+        "agent": "email", "action": m.group(1), "path": m.group(2), "detail": detail,
+        **({"code": text[:MAX_CODE]} if text else {}), **({"warning": mail.group(0)} if mail else {}),
+    }
+
+
 def _approval_shape(ev: dict, agent: str) -> dict:
     desc = str(ev.get("description") or ev.get("command") or "")
+    mail = MAIL.match(desc)
+    if mail:
+        return _mail_shape(ev, desc, mail)
     calendar = CALENDAR.match(desc)
     if calendar:
         return _calendar_shape(ev, desc, calendar)

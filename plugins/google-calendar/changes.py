@@ -427,6 +427,13 @@ def plan_reply(args: dict, gws, seen) -> dict:
         raise ValueError("answer must be yes, no or maybe")
     message = _text(args.get("message"), 500, "message")
     for i in ids:
+        if not seen.knows(i):  # an invitation that only came by email: its id is in that email, not in the calendar list
+            try:
+                seen.add(_fetch(gws, i))
+            except NotConnected:
+                raise
+            except GoogleError:
+                raise ValueError("Google doesn't have this invitation in the calendar, so it can't be answered here: the user opens the invitation email and clicks Yes, Maybe or No") from None
         seen.get(i)
     with ThreadPoolExecutor(WORKERS) as pool:
         found = list(pool.map(lambda i: _target(gws, seen, i, scope), ids))

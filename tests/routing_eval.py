@@ -52,7 +52,10 @@ CASES: list[tuple[str, str | None]] = [
     ("What's on my calendar tomorrow?", "calendar"),
     ("When am I free for an hour on Friday?", "calendar"),
     ("Do I have any clashes next week?", "calendar"),
-    ("Plan my day tomorrow. I'm in London.", "calendar+weather"),
+    ("Plan my day tomorrow. I'm in London.", "calendar+weather+email"),
+    ("Anything important in my inbox?", "email"),
+    ("Has Ravi replied to my mail about the trip?", "email"),
+    ("Archive all newsletters in my Gmail", "email"),
     ("What's the weather?", None),  # no place named: ask, don't guess
 ]
 
@@ -136,7 +139,7 @@ def tool_list(con: sqlite3.Connection, tools_hash: str | None) -> str:
 def children(session_id: str) -> list[str]:
     """Child sessions (delegated subagents): where they ran, on which model, with which tools."""
     found = []
-    for profile in (None, "research", "knowledge", "files", "news", "weather", "drive", "calendar"):
+    for profile in (None, "research", "knowledge", "files", "news", "weather", "drive", "calendar", "email"):
         con = read_only(state_db(profile))
         for model, prompt, prompt_hash, tools in con.execute(
                 "select model, system_prompt, system_prompt_hash, tool_names from sessions "

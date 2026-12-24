@@ -389,6 +389,16 @@ class Changing(Case):
         out = self.do("calendar_delete", event_ids=[a, b])
         self.assertEqual((out["done_count"], out["failed"][0]["event"]), (1, "A"))
 
+    def test_answer_an_invitation_that_only_came_by_email(self):
+        """Its event_id is in the email (the email agent reports it), not in anything calendar_events showed."""
+        eid = self.invitation()
+        card, out = self.yes("calendar_reply", event_ids=[eid], answer="yes")
+        self.assertIn(BOSS, card)
+        self.assertEqual(out["answered"], "yes")
+        self.assertIsNone(self.ask("calendar_reply", "t2", event_ids=["madeup12345"], answer="yes"))
+        self.assertIn("clicks Yes, Maybe or No", self.do("calendar_reply", event_ids=["madeup12345"], answer="yes")["error"])
+        self.assertIn("unknown event_id", self.do("calendar_delete", event_ids=["madeup12345"])["error"])  # only for answering
+
     def test_answer_an_invitation(self):
         e, own = self.invitation(), self.g.add("Mine", "2027-01-06T12:00:00", "2027-01-06T13:00:00")
         self.assertEqual(self.find()["events"][0]["your_answer"], "not answered")

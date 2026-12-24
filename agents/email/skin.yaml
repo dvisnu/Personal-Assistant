@@ -1,0 +1,8 @@
+# CLI look for the email agent (shown when chatting with it directly: hermes -p email).
+name: email
+description: Gmail specialist
+
+branding:
+  agent_name: "Email"
+  welcome: "Email agent ready. Ask about your inbox, or tell me what to write. I show you every email before it goes out."
+  response_label: " ◇ Email "

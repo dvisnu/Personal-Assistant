@@ -74,7 +74,7 @@ CHANGE = _schema("calendar_change", "Change or move one event: time, title, plac
     "reminders": REMINDERS, "video_call": {"type": "boolean", "description": "true: add a Google Meet link."}, "quiet": QUIET}, ["event_id"])
 DELETE = _schema("calendar_delete", "Delete (cancel) events. All of them in one call." + ASKS, {"event_ids": IDS, "scope": SCOPE, "quiet": QUIET}, ["event_ids"])
 REPLY = _schema("calendar_reply", "Answer invitations from other people: yes, no or maybe." + ASKS, {
-    "event_ids": IDS, "answer": {"type": "string", "enum": list(changes.ANSWERS)}, "message": {"type": "string", "description": "A short note to the organiser, only if asked."},
+    "event_ids": {**IDS, "description": "From calendar_events, or the event_id of an invitation that came by email."}, "answer": {"type": "string", "enum": list(changes.ANSWERS)}, "message": {"type": "string", "description": "A short note to the organiser, only if asked."},
     "scope": SCOPE, "quiet": QUIET}, ["event_ids", "answer"])
 
 

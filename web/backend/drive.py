@@ -1,4 +1,4 @@
-"""The Connect buttons for Google Drive and Calendar: install gwscli, register the Google client, sign in,
+"""The Connect buttons for Google Drive, Calendar and Gmail: install gwscli, register the Google client, sign in,
 make the Drive folders.
 
 The user clicks; this file does what would otherwise be terminal commands. gwscli prints a sign-in
@@ -6,9 +6,9 @@ link and waits on a local port. We hand that link to the browser and wait for gw
 Passwords and tokens never pass through here: the user types them on Google's page, and gwscli
 stores the result.
 
-One sign-in for both: gwscli keeps a single login with a list of what the user allowed. So connecting
-Calendar asks Google for Drive AND Calendar when Drive is already connected (otherwise Drive would be
-lost), and signing out ends both. What is connected is read from that list, never assumed: on Google's
+One sign-in for all: gwscli keeps a single login with a list of what the user allowed. So connecting
+Gmail asks Google for Drive AND Gmail when Drive is already connected (otherwise Drive would be
+lost), and signing out ends everything. What is connected is read from that list, never assumed: on Google's
 page the user can leave a box unticked.
 
 Sign-in is refused until the Drive guard runs in Hermes (guard_ready): otherwise Argus's terminal
@@ -35,14 +35,16 @@ DOWNLOAD = "https://dl.google.com/workspace-cli/windows/gwscli.exe"
 # "Personal mode": only this Google account can sign in, no app review, no weekly re-login.
 CLIENT_PAGE = ("https://console.cloud.google.com/auth/overview/personal"
                "?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true")
-SERVICES = {"drive": ("drive", "docs", "sheets"), "calendar": ("calendar",)}  # what each button asks for
-SCOPE = {"drive": "drive.file", "calendar": "calendar"}  # the permission that shows it was allowed
-NAMES = {"drive": "Google Drive", "calendar": "Google Calendar"}
+SERVICES = {"drive": ("drive", "docs", "sheets"), "calendar": ("calendar",), "gmail": ("gmail",)}  # what each button asks for
+SCOPE = {"drive": {"drive.file"}, "calendar": {"calendar"}, "gmail": {"gmail.modify", "gmail.send"}}  # the permissions that show it was allowed
+NAMES = {"drive": "Google Drive", "calendar": "Google Calendar", "gmail": "Gmail"}
 GUARD_FILES = {"drive": ("drive/__init__.py", "drive/guard.py", "drive/permission.py"),
-               "calendar": ("google-calendar/__init__.py", "google-calendar/changes.py")}
-PLUGIN = {"drive": "drive", "calendar": "google-calendar"}
+               "calendar": ("google-calendar/__init__.py", "google-calendar/changes.py"),
+               "gmail": ("google-mail/__init__.py", "google-mail/changes.py")}
+PLUGIN = {"drive": "drive", "calendar": "google-calendar", "gmail": "google-mail"}
+TRY = {"calendar": ("list_calendars", {"pageSize": 1}), "gmail": ("list_labels", {})}  # one harmless question, to see that it works
 MAX_DOWNLOAD = 100_000_000
-URL_WAIT = 20
+URL_WAIT = 90  # seconds until gwscli prints Google's link. It looks up each command's permissions first: 3 s for Calendar, 26 s measured with Gmail
 
 
 class ConnectError(RuntimeError):
@@ -121,8 +123,8 @@ class Drive:
 
     def guard_ready(self, app: str = "drive") -> bool:
         """Is the guard enabled for Argus AND was Hermes started after it was installed?
-        (Hermes loads plugin code only at start.) Calendar needs its own plugin and Drive's guard."""
-        needed = ("drive",) if app == "drive" else ("drive", "calendar")
+        (Hermes loads plugin code only at start.) The others need their own plugin and Drive's guard."""
+        needed = dict.fromkeys(("drive", app))
         try:
             config = yaml.safe_load((self.home / "config.yaml").read_text(encoding="utf-8")) or {}
             enabled = (config.get("plugins") or {}).get("enabled") or []
@@ -132,7 +134,7 @@ class Drive:
             return False
 
     def allowed(self) -> set[str]:
-        """Which of the two the user is signed in for: {"drive", "calendar"}."""
+        """What the user is signed in for: some of {"drive", "calendar", "gmail"}."""
         exe = self.find_exe()
         if not exe or not self.credentials.is_file():
             return set()
@@ -141,7 +143,7 @@ class Drive:
         except gws.DriveError:
             return set()
         scopes = set(re.findall(r"googleapis\.com/auth/([\w.]+)", text))
-        return {app for app, scope in SCOPE.items() if scope in scopes}
+        return {app for app, scope in SCOPE.items() if scope <= scopes}
 
     def signed_in(self, app: str = "drive") -> bool:
         return app in self.allowed()
@@ -157,9 +159,13 @@ class Drive:
             return "setup", None, error
         return "connected" if self.signed_in(app) else "ready", None, error
 
+    def card_status(self, app: str) -> dict:
+        """Calendar or Gmail."""
+        state, url, error = self._state(app)
+        return {"state": state, "guardReady": self.guard_ready(app), "error": error, "url": url}
+
     def calendar_status(self) -> dict:
-        state, url, error = self._state("calendar")
-        return {"state": state, "guardReady": self.guard_ready("calendar"), "error": error, "url": url}
+        return self.card_status("calendar")
 
     def status(self) -> dict:
         state, url, error = self._state("drive")
@@ -228,10 +234,10 @@ class Drive:
                 return {"url": self.url}
             error = self.error
         self.cancel()
-        raise ConnectError(error or "gwscli gave no sign-in link")
+        raise ConnectError(error or f"Google's tool gave no sign-in link within {URL_WAIT} seconds: try again")
 
     def _follow(self, process, exe: str, found: threading.Event, app: str = "drive") -> None:
-        """Runs beside the server: picks up the link, waits for the sign-in, then makes the folders or tries the calendar."""
+        """Runs beside the server: picks up the link, waits for the sign-in, then makes the folders or tries the app."""
         lines: list[str] = []
         for line in process.stdout:
             line = line.strip()
@@ -256,18 +262,19 @@ class Drive:
                 self.phase = "folders" if app == "drive" else "checking"
         found.set()
         if code == 0:
-            self._make_folders(exe) if app == "drive" else self._check_calendar(exe)
+            self._make_folders(exe) if app == "drive" else self._check(exe, app)
 
-    def _check_calendar(self, exe: str) -> None:
-        """Signed in isn't the same as working: read one line from the calendar before saying "connected"."""
+    def _check(self, exe: str, app: str) -> None:
+        """Signed in isn't the same as working: ask one small thing before saying "connected"."""
         error = None
         try:
-            if not self.signed_in("calendar"):
-                error = "You signed in, but access to Google Calendar wasn't allowed. Connect again and tick every box on Google's page."
+            if not self.signed_in(app):
+                error = f"You signed in, but access to {NAMES[app]} wasn't allowed. Connect again and tick every box on Google's page."
             else:
-                gws.Gws(exe, run=self.run, allowed={("calendar", "list_calendars")}, app=NAMES["calendar"]).call("calendar", "list_calendars", pageSize=1)
+                action, flags = TRY[app]
+                gws.Gws(exe, run=self.run, allowed={(app, action)}, app=NAMES[app]).call(app, action, **flags)
         except Exception as exc:  # a background thread: an unreported error would look like "still working"
-            error = f"Signed in, but Google Calendar doesn't answer: {exc}"
+            error = f"Signed in, but {NAMES[app]} doesn't answer: {exc}"
         with self.lock:
             self.phase, self.error = "idle", error
 
@@ -303,7 +310,7 @@ class Drive:
             process.kill()
 
     def disconnect(self) -> dict:
-        """Revoke the login at Google, for Drive and Calendar together. Files and events stay."""
+        """Revoke the login at Google, for Drive, Calendar and Gmail together. Files, events and emails stay."""
         self.cancel()
         with self.lock:
             if self.phase != "idle":

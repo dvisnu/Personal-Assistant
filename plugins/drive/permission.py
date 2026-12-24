@@ -1,4 +1,4 @@
-"""Permission for Google Drive and Calendar, enforced in code: ONE yes per request covers every change in it.
+"""Permission for Google Drive, Calendar and Gmail, enforced in code: ONE yes per request covers every change in it.
 
 (User decision 2026-12-23. Before that every change asked. Reading never asks.)
 
@@ -13,6 +13,8 @@ or MAX_CHANGES files, so one yes can't empty a whole Drive.
 A yes never covers people the card didn't name (`people`: addresses Google would email). An email can't
 be taken back, and text in a document or an invitation could try to add an address after the yes. So
 that change asks once more.
+An email the agent writes itself (`exact`) always has its own question: a yes is for that text and those
+people only. It neither uses an earlier yes nor gives one for later changes.
 A no is final for the request: once asked, further changes are blocked until a yes is known (live
 test: the model asked up to three times after a no).
 
@@ -47,7 +49,7 @@ class Permission:
     def __init__(self, clock: Callable[[], float] = time.monotonic, app: str = "Google Drive"):
         self.app = app
         self.clock, self.lock = clock, threading.Lock()
-        self.tickets: dict[tuple, tuple] = {}           # call -> (turn, expires, plan, count)
+        self.tickets: dict[tuple, tuple] = {}           # call -> (turn, expires, plan, the yes it leaves behind)
         self.asked: dict[tuple[str, str], float] = {}   # (session, turn) -> expires
         self.grants: dict[tuple[str, str], tuple] = {}  # (session, turn) -> (expires, changes left)
 
@@ -58,7 +60,7 @@ class Permission:
         self.grants = {k: v for k, v in self.grants.items() if v[0] > now}
 
     def before_change(self, tool: str, args: Optional[dict], session: str, turn: str, message: str,
-                      plan=None, count: int = 1, people=(), covers: str = COVERS) -> Optional[dict]:
+                      plan=None, count: int = 1, people=(), covers: str = COVERS, exact: bool = False) -> Optional[dict]:
         """What Hermes should do: ask, block, or (None) go ahead under the yes already given. The
         ticket keeps the plan the prompt was written from, so what runs is what the user saw."""
         request, known = (session, turn), bool(session and turn)
@@ -67,15 +69,17 @@ class Permission:
             nobody = (0, 0, frozenset())
             expires, left, named = self.grants.get(request, nobody) if known else nobody
             people = frozenset(p.lower() for p in people)
-            granted = left >= count and people <= named
+            granted = not exact and left >= count and people <= named
+            earlier = None
             if granted:
                 self.grants[request] = (expires, left - count, named)
             elif known:
                 if request in self.asked:
                     return {"action": "block", "message": NO_YES}
                 self.asked[request] = self.clock() + TICKET_SECONDS
-                self.grants.pop(request, None)  # a new question: a no to it ends the request
-            self.tickets[_call_key(session, tool, args)] = (turn or "", self.clock() + TICKET_SECONDS, plan, count, people | named)
+                earlier = self.grants.pop(request, None)  # a new question: a no to it ends the request
+            after = earlier if exact else (self.clock() + GRANT_SECONDS, MAX_CHANGES - count, people | named)
+            self.tickets[_call_key(session, tool, args)] = (turn or "", self.clock() + TICKET_SECONDS, plan, after)
         if granted:
             return None
         return {"action": "approve", "rule_key": f"{tool}:{uuid.uuid4().hex}", "message": message + (covers if known else "")}
@@ -88,7 +92,7 @@ class Permission:
             if ticket is None:
                 raise NoPermission(f"{self.app} was not changed: the user's permission step didn't run. "
                                    "Don't try again; report this.")
-            turn, _, plan, count, people = ticket
-            if self.asked.pop((session, turn), None):  # this was the open question, and it got a yes
-                self.grants[(session, turn)] = (self.clock() + GRANT_SECONDS, MAX_CHANGES - count, people)
+            turn, _, plan, after = ticket
+            if self.asked.pop((session, turn), None) and after:  # this was the open question, and it got a yes
+                self.grants[(session, turn)] = after
             return plan

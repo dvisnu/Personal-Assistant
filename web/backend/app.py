@@ -232,7 +232,7 @@ async def drive_disconnect():
     return await run(drive.disconnect)
 
 
-# Calendar shares Drive's sign-in, so signing out (/api/drive/disconnect) and the one-time setup are the same.
+# Calendar and Gmail share Drive's sign-in, so signing out (/api/drive/disconnect) and the one-time setup are the same.
 @app.get("/api/calendar")
 async def calendar_status():
     return await run(drive.calendar_status)
@@ -246,6 +246,21 @@ async def calendar_connect():
 @app.post("/api/calendar/cancel", status_code=204)
 async def calendar_cancel():
     await run(drive.cancel, "calendar")
+
+
+@app.get("/api/gmail")
+async def gmail_status():
+    return await run(drive.card_status, "gmail")
+
+
+@app.post("/api/gmail/connect")
+async def gmail_connect():
+    return await run(drive.connect, "gmail")
+
+
+@app.post("/api/gmail/cancel", status_code=204)
+async def gmail_cancel():
+    await run(drive.cancel, "gmail")
 
 
 # ---------------------------------------------------------------- models

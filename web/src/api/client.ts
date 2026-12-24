@@ -32,9 +32,14 @@ export interface Api {
     connect(): Promise<{ url: string }>;
     cancel(): Promise<void>;
     makeFolders(): Promise<DriveStatus>;
-    disconnect(): Promise<DriveStatus>; // Calendar too: they share one sign-in
+    disconnect(): Promise<DriveStatus>; // Calendar and Gmail too: they share one sign-in
   };
   calendar: {
+    status(): Promise<CalendarStatus>;
+    connect(): Promise<{ url: string }>;
+    cancel(): Promise<void>;
+  };
+  gmail: {
     status(): Promise<CalendarStatus>;
     connect(): Promise<{ url: string }>;
     cancel(): Promise<void>;
@@ -171,6 +176,11 @@ export const liveApi: Api = {
     status: () => call("GET", "/api/calendar"),
     connect: () => call("POST", "/api/calendar/connect"),
     cancel: () => call("POST", "/api/calendar/cancel"),
+  },
+  gmail: {
+    status: () => call("GET", "/api/gmail"),
+    connect: () => call("POST", "/api/gmail/connect"),
+    cancel: () => call("POST", "/api/gmail/cancel"),
   },
   agents: {
     list: () => call("GET", "/api/agents"),

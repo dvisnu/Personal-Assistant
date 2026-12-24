@@ -34,8 +34,9 @@ skills:
   external_dirs:
     - "{{repo}}/skills"
   # Ships with Hermes: reaches Google with its own login and scripts, so without our permission cards.
-  # Argus opened it first for a calendar request (live test 2026-12-24). Drive and Calendar have agents.
-  disabled: [google-workspace]
+  # Argus opened it first for a calendar request (live test 2026-12-24). Drive, Calendar and Gmail have agents.
+  # himalaya and email-inbox-triage: the same for email.
+  disabled: [google-workspace, himalaya, email-inbox-triage]
 
 # Plugins (this list REPLACES Hermes's list, so keep what was already enabled).
 # advanced-delegation (official, Nous Research): lets delegate_task run a subagent
@@ -52,7 +53,7 @@ skills:
 # around a specialist that is down.
 # Plugin CODE loads when the gateway starts: restart the gateway after changing this.
 plugins:
-  enabled: [hermes-mobile-app-connector, advanced-delegation, knowledge-base, file-ops, weather, news-feed, drive, google-calendar, argus-guard, aws-costs]
+  enabled: [hermes-mobile-app-connector, advanced-delegation, knowledge-base, file-ops, weather, news-feed, drive, google-calendar, google-mail, argus-guard, aws-costs]
   # Same root as the knowledge profile (which one a call reads depends on the active profile).
   # delegate_to: in THIS profile the kb tools refuse and tell Argus to delegate. A SOUL rule
   # alone didn't stop Argus using them itself (Lesson 8.3); code does. Inside a knowledge
@@ -78,6 +79,9 @@ plugins:
     google-calendar:
       settings:
         delegate_to: calendar
+    google-mail:
+      settings:
+        delegate_to: email
 
 # Delegation: Argus picks a specialist per task. The model sees ONLY these names and
 # descriptions, so the description is the routing logic: say WHEN to use it.
@@ -100,6 +104,8 @@ delegation:
           description: "The user's Google Drive: find a file, answer from it, summarise or compare Drive files, list recent ones, report duplicates and old or large files, save text as a new Doc or Sheet in any folder, make folders, edit, copy, rename, move, delete or restore Drive files, back up storage/ to Drive. Use when the user says 'my Drive', 'Google Doc', 'Google Sheet' or gives a Drive link. Not for files in storage/ (knowledge). If the user asks about their own documents without saying where, ask knowledge AND drive in one call."
         - name: calendar
           description: "The user's Google Calendar: what's on, clashes, when they are free, when an event is; add events (also repeating, with reminders, guests or a video call), move, change or cancel them, invite people, answer invitations. Use for 'my calendar', 'am I free', 'what's on tomorrow', 'remind me on <date>', 'schedule', 'invite'."
+        - name: email
+          description: "The user's Gmail: what's new or important, find an email, answer from it, who hasn't replied; write, send, reply and forward emails, save drafts; archive, label, star, spam, delete or restore emails, make inbox rules. Use for 'my inbox', 'my email', 'did X write', 'reply to X', 'email X', 'draft a mail'. Not for calendar events (calendar), but it finds invitations that only arrived by email."
   # Free tiers: Argus and research share one NVIDIA key (40 requests/min).
   # Default is 10 parallel children; 2 keeps a burst from hitting the limit.
   max_concurrent_children: 2

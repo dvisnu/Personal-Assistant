@@ -1,4 +1,4 @@
-"""Side-door guard for Google Drive and Calendar (same idea as file-ops/sidedoor.py, Lesson 9.2).
+"""Side-door guard for Google Drive, Calendar and Gmail (same idea as file-ops/sidedoor.py, Lesson 9.2).
 
 Once the user signs in, gwscli works for ANY program on this PC, including Argus's terminal. That
 would skip the permission prompt, so general-purpose tools may not mention gwscli at all: that
@@ -16,7 +16,7 @@ from typing import Optional
 GUARDED_TOOLS = {"terminal", "execute_code", "read_file", "write_file", "patch", "search_files"}
 # gws.py is this plugin's own source file: working on the code is fine.
 MENTION = re.compile(r"(?<![a-z0-9])gws(?!\.py\b)", re.I)
-MESSAGE = ("drive blocked '{tool}': Google Drive and Calendar can't be used through general tools, because that "
+MESSAGE = ("drive blocked '{tool}': Google Drive, Calendar and Gmail can't be used through general tools, because that "
            "would skip the user's permission. Don't try another way: tell the user.")
 
 

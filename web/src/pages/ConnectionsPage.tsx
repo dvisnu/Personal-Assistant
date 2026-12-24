@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react";
-import { CalendarDays, Check, ExternalLink, Folder, HardDrive, ShieldAlert, Upload } from "lucide-react";
+import { CalendarDays, Check, ExternalLink, Folder, HardDrive, Mail, ShieldAlert, Upload, type LucideIcon } from "lucide-react";
 import type { CalendarStatus, DriveStatus } from "../api/types";
 import { useApi, useToast } from "../lib/context";
 import { cn, errorText } from "../lib/format";
@@ -15,12 +15,24 @@ const PILL: Record<DriveStatus["state"] | CalendarStatus["state"], [string, stri
   connected: ["Connected", "bg-knowledge-tint text-knowledge"],
 };
 
+interface GoogleApp { app: "calendar" | "gmail"; name: string; icon: LucideIcon; agent: string; about: string; trying: string }
+
+const CALENDAR: GoogleApp = {
+  app: "calendar", name: "Google Calendar", icon: CalendarDays, agent: "Calendar", trying: "Trying your calendar…",
+  about: "See your day, find free time, add and move events, invite people. Argus reads without asking, and asks before every change. The question names everyone who would get an email.",
+};
+const GMAIL: GoogleApp = {
+  app: "gmail", name: "Gmail", icon: Mail, agent: "Email", trying: "Trying your inbox…",
+  about: "Find and sum up emails, write and answer them, tidy your inbox. Argus reads without asking. Before an email goes out, you see every address and the full text. The emails it reads go to the AI model you picked for the email agent.",
+};
+
 export function ConnectionsPage() {
   return (
     <div className="flex flex-col gap-5 px-5 py-6 sm:px-7">
       <PageHeader title="Connections" description="Accounts Argus can work with. You sign in on the service's own page; Argus never sees your password." />
       <DriveCard />
-      <CalendarCard />
+      <GoogleCard {...CALENDAR} />
+      <GoogleCard {...GMAIL} />
     </div>
   );
 }
@@ -42,7 +54,7 @@ function signInTab(): Window | null {
   if (tab) {
     tab.opener = null;
     tab.document.title = "Google sign-in";
-    tab.document.body.textContent = "Opening Google's sign-in page. This can take a few seconds…";
+    tab.document.body.textContent = "Opening Google's sign-in page. This can take up to a minute. Please keep this tab open…";
   }
   return tab;
 }
@@ -60,7 +72,8 @@ function DriveCard() {
   const { api } = useApi();
   const toast = useToast();
   const { data: drive, error, reload: refresh } = useQuery("drive", () => api.drive.status());
-  const { reload: reloadCalendar } = useQuery("calendar", () => api.calendar.status()); // one sign-in for both
+  const { reload: reloadCalendar } = useQuery("calendar", () => api.calendar.status()); // one sign-in for all three
+  const { reload: reloadGmail } = useQuery("gmail", () => api.gmail.status());
   const [busy, setBusy] = useKept<string | null>("drive.busy", null); // still busy when you come back to this page
   const [confirming, setConfirming] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
@@ -80,7 +93,7 @@ function DriveCard() {
       fail(title, e);
       await refresh();
     } finally {
-      if (name === "disconnect") await reloadCalendar();
+      if (name === "disconnect") await Promise.all([reloadCalendar(), reloadGmail()]);
       setBusy(null);
     }
   }
@@ -185,85 +198,88 @@ function DriveCard() {
 
       <Dialog
         open={confirming} onClose={() => setConfirming(false)} title="Disconnect Google Drive?"
-        description="Argus loses access until you connect again. Google Calendar uses the same sign-in, so it disconnects too. Your files and folders in Drive stay as they are."
+        description="Argus loses access until you connect again. Google Calendar and Gmail use the same sign-in, so they disconnect too. Your files and folders in Drive stay as they are."
         footer={<>
           <Button onClick={() => setConfirming(false)}>Keep connected</Button>
-          <Button variant="danger" onClick={() => { setConfirming(false); void act("disconnect", "Couldn't disconnect", () => api.drive.disconnect()); }}>Disconnect both</Button>
+          <Button variant="danger" onClick={() => { setConfirming(false); void act("disconnect", "Couldn't disconnect", () => api.drive.disconnect()); }}>Disconnect all</Button>
         </>}
       />
     </Card>
   );
 }
 
-function CalendarCard() {
+function GoogleCard({ app, name: title, icon: Icon, agent, about, trying }: GoogleApp) {
   const { api } = useApi();
   const toast = useToast();
-  const { data: calendar, error, reload: refresh } = useQuery("calendar", () => api.calendar.status());
-  const [busy, setBusy] = useKept<string | null>("calendar.busy", null);
+  const { data: status, error, reload: refresh } = useQuery(app, () => api[app].status());
+  const others = app === "calendar" ? "Google Drive and Gmail" : "Google Drive and Calendar";
+  const { reload: reloadOther } = useQuery(app === "calendar" ? "gmail" : "calendar", () => api[app === "calendar" ? "gmail" : "calendar"].status());
+  const [busy, setBusy] = useKept<string | null>(`${app}.busy`, null);
   const [confirming, setConfirming] = useState(false);
 
-  usePoll(refresh, 1500, calendar?.state === "waiting" || calendar?.state === "checking");
+  usePoll(refresh, 1500, status?.state === "waiting" || status?.state === "checking");
 
-  async function act(name: string, title: string, fn: () => Promise<unknown>) {
+  async function act(name: string, problem: string, fn: () => Promise<unknown>) {
     setBusy(name);
     try {
       await fn();
     } catch (e) {
-      toast({ title, body: errorText(e), tone: "error" });
+      toast({ title: problem, body: errorText(e), tone: "error" });
     } finally {
       await refresh();
+      if (name === "disconnect") await reloadOther();
       setBusy(null);
     }
   }
 
-  if (!calendar && error) return <Card className="max-w-3xl"><LoadError title="Couldn't check Google Calendar" error={error} onRetry={() => void refresh()} /></Card>;
-  if (!calendar) return <Card className="max-w-3xl p-5"><Skeleton className="h-24" /></Card>;
-  const [pill, pillStyle] = PILL[calendar.state];
-  const connected = calendar.state === "connected";
+  if (!status && error) return <Card className="max-w-3xl"><LoadError title={`Couldn't check ${title}`} error={error} onRetry={() => void refresh()} /></Card>;
+  if (!status) return <Card className="max-w-3xl p-5"><Skeleton className="h-24" /></Card>;
+  const [pill, pillStyle] = PILL[status.state];
+  const connected = status.state === "connected";
 
   return (
-    <Card className="flex max-w-3xl flex-col gap-4 p-5" aria-label="Google Calendar">
+    <Card className="flex max-w-3xl flex-col gap-4 p-5" aria-label={title}>
       <div className="flex flex-wrap items-center gap-3">
-        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-ground text-body"><CalendarDays size={22} aria-hidden /></span>
+        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-ground text-body"><Icon size={22} aria-hidden /></span>
         <div className="min-w-0 flex-[1_1_220px]">
           <div className="flex flex-wrap items-center gap-2">
-            <CardTitle>Google Calendar</CardTitle>
+            <CardTitle>{title}</CardTitle>
             <span role="status" className={cn("rounded-full px-2 py-0.5 text-[12px] font-medium", pillStyle)}>{pill}</span>
           </div>
-          <p className="text-[13px] text-muted">See your day, find free time, add and move events, invite people. Argus reads without asking, and asks before every change. The question names everyone who would get an email.</p>
+          <p className="text-[13px] text-muted">{about}</p>
         </div>
-        {calendar.state === "ready" && (
-          <Button variant="primary" size="lg" disabled={!!busy || !calendar.guardReady} onClick={() => {
+        {status.state === "ready" && (
+          <Button variant="primary" size="lg" disabled={!!busy || !status.guardReady} onClick={() => {
             const tab = signInTab();
-            void act("connect", "Couldn't start the sign-in", () => openSignIn(api.calendar.connect, tab));
+            void act("connect", "Couldn't start the sign-in", () => openSignIn(api[app].connect, tab));
           }}>
-            {busy === "connect" && <Spinner />}Connect Google Calendar
+            {busy === "connect" && <Spinner />}Connect {title}
           </Button>
         )}
-        {calendar.state === "waiting" && <Button disabled={!!busy} onClick={() => void act("cancel", "Couldn't cancel", () => api.calendar.cancel())}>Cancel</Button>}
+        {status.state === "waiting" && <Button disabled={!!busy} onClick={() => void act("cancel", "Couldn't cancel", () => api[app].cancel())}>Cancel</Button>}
         {connected && <Button variant="danger" disabled={!!busy} onClick={() => setConfirming(true)}>Disconnect</Button>}
       </div>
 
-      {calendar.error && <div role="alert" className="break-words rounded-lg border border-warn-line bg-warn-bg px-3.5 py-2.5 text-[13px]">{calendar.error}</div>}
-      {!calendar.guardReady && (
+      {status.error && <div role="alert" className="break-words rounded-lg border border-warn-line bg-warn-bg px-3.5 py-2.5 text-[13px]">{status.error}</div>}
+      {!status.guardReady && (
         <div className="flex gap-2.5 rounded-lg border border-warn-line bg-warn-bg px-3.5 py-2.5 text-[13px]">
           <ShieldAlert size={18} className="mt-0.5 shrink-0 text-files" aria-hidden />
           <span>{connected
-            ? "The Calendar safety guard isn't running, so changes could happen without asking. Restart Hermes, or disconnect."
-            : "Sign-in is locked until the Calendar agent is running in Hermes. Run scripts/deploy.py, then restart Hermes."}</span>
+            ? `The ${agent} safety guard isn't running, so changes could happen without asking. Restart Hermes, or disconnect.`
+            : `Sign-in is locked until the ${agent} agent is running in Hermes. Run scripts/deploy.py, then restart Hermes.`}</span>
         </div>
       )}
-      {calendar.state === "setup" && <p className="text-[13px] text-muted">First do the one-time setup under Google Drive above. It counts for both.</p>}
-      {calendar.state === "ready" && <p className="text-[13px] text-muted">Google asks you to sign in again and lists what Argus may do. Tick every box, also the ones for Drive if you use it: both share one sign-in.</p>}
-      {calendar.state === "waiting" && <Waiting url={calendar.url} />}
-      {calendar.state === "checking" && <div className="flex items-center gap-2.5 text-[13px]"><Spinner />Signed in. Trying your calendar…</div>}
+      {status.state === "setup" && <p className="text-[13px] text-muted">First do the one-time setup under Google Drive above. It counts for all of them.</p>}
+      {status.state === "ready" && <p className="text-[13px] text-muted">Google asks you to sign in again and lists what Argus may do. Tick every box, also the ones for apps you connected before: they all share one sign-in.</p>}
+      {status.state === "waiting" && <Waiting url={status.url} />}
+      {status.state === "checking" && <div className="flex items-center gap-2.5 text-[13px]"><Spinner />Signed in. {trying}</div>}
 
       <Dialog
-        open={confirming} onClose={() => setConfirming(false)} title="Disconnect Google Calendar?"
-        description="Google Drive uses the same sign-in, so it disconnects too. You can connect Drive again on its own afterwards. Your events stay as they are."
+        open={confirming} onClose={() => setConfirming(false)} title={`Disconnect ${title}?`}
+        description={`${others} use the same sign-in, so they disconnect too. You can connect each one again afterwards. Nothing in your Google account is deleted.`}
         footer={<>
           <Button onClick={() => setConfirming(false)}>Keep connected</Button>
-          <Button variant="danger" onClick={() => { setConfirming(false); void act("disconnect", "Couldn't disconnect", async () => setQuery("drive", await api.drive.disconnect())); }}>Disconnect both</Button>
+          <Button variant="danger" onClick={() => { setConfirming(false); void act("disconnect", "Couldn't disconnect", async () => setQuery("drive", await api.drive.disconnect())); }}>Disconnect all</Button>
         </>}
       />
     </Card>

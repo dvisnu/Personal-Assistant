@@ -92,7 +92,7 @@ export function AgentsPage() {
                 <td className="border-b border-line-soft px-3.5 py-3 group-last:border-0">
                   <ol className="flex flex-col gap-0.5">
                     {a.models.map((m, i) => <li key={m} className={i === 0 ? "font-medium" : "text-muted"}>{i > 0 && <span aria-hidden>→ </span>}{m}</li>)}
-                    {["knowledge", "files", "drive", "calendar"].includes(a.id) && !a.models.some((m) => m.includes("Google")) ? <li className="text-[12px] text-muted">No Gemini: reads your files</li> : null}
+                    {["knowledge", "files", "drive", "calendar", "email"].includes(a.id) && !a.models.some((m) => m.includes("Google")) ? <li className="text-[12px] text-muted">No Gemini: reads your files</li> : null}
                   </ol>
                 </td>
                 <td className="border-b border-line-soft px-3.5 py-3 group-last:border-0">

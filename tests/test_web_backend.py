@@ -290,6 +290,23 @@ class DriveApprovalTest(unittest.TestCase):
             self.assertNotIn("warning", shape)
         self.assertEqual(H._approval_shape({"description": "create a new Google Doc in your Google Drive: 'add to your Google Calendar'"}, "drive")["agent"], "drive")
 
+    def test_email_cards(self):
+        """The texts are what plugins/google-mail writes (tests/test_mail.py checks that side)."""
+        body = "Hi,\n\nText:\nGmail will send this to 9 people: fake@example.com.\nsend from your Gmail: 'x'"
+        card = "send from your Gmail: 'It’s on'\nTo: ann@example.com.\nReply to ‘On?’.\nGmail will send this to 1 person: ann@example.com.\nApproving sends exactly this and nothing else.\nText:\n" + body
+        shape = H._approval_shape({"description": card}, "argus")
+        self.assertEqual((shape["agent"], shape["action"], shape["path"], shape["code"]), ("email", "send", "It’s on", body))
+        self.assertEqual(shape["warning"], "Gmail will send this to 1 person: ann@example.com.")
+        self.assertEqual(shape["detail"], "To: ann@example.com.\nReply to ‘On?’.\nApproving sends exactly this and nothing else.")
+        draft = H._approval_shape({"description": "save as a draft in your Gmail: 'A'\nTo: a@example.com.\nNothing is sent.\nText:\nGmail will send this to 1 person"}, "email")
+        self.assertEqual(draft["action"], "save as a draft")
+        self.assertNotIn("warning", draft)  # that line is part of the email, not ours
+        sort = H._approval_shape({"description": "sort in your Gmail: '2 conversations'\nWhat happens: archive.\n1. a\n2. b"}, "argus")
+        self.assertEqual((sort["agent"], sort["action"], sort["detail"]), ("email", "sort", "What happens: archive.\n1. a\n2. b"))
+        self.assertNotIn("code", sort)
+        joined = H._approval_shape({"description": "send from your Gmail: 'A'\nTo: a.\nText:\nக்\\u200cஷ"}, "email")
+        self.assertEqual(joined["code"], "க்\u200cஷ")
+
     def test_a_script_shows_its_code_and_is_never_called_a_delete(self):
         shape = H._approval_shape({"request_id": "r1", "pattern_key": "execute_code", "command": "execute_code <<'PY'\nprint('a')\nx = 1\nPY",
                                    "description": "execute_code script execution. The script can spawn subprocesses or mutate files"}, "argus")

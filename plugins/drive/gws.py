@@ -1,6 +1,6 @@
 """The only door to Google: runs Google's official CLI (`gwscli`), one command at a time.
 
-Used by Drive and, with its own list of allowed commands, by plugins/google-calendar.
+Used by Drive and, each with its own list of allowed commands, by plugins/google-calendar and google-mail.
 
 Why not call the Drive REST API ourselves: from 2027-02-01 Google requires AI-driven tools to use
 its MCP servers or gwscli. gwscli also keeps the login (this code never sees a token).
@@ -118,8 +118,8 @@ class Gws:
             raise DriveError(_error_text(stdout, stderr))
         return stdout
 
-    def call(self, service: str, action: str, *, confirmed: bool = False, timeout: int = TIMEOUT, **flags) -> dict:
-        """Run one command and return its JSON answer."""
+    def call(self, service: str, action: str, /, *, confirmed: bool = False, timeout: int = TIMEOUT, **flags) -> dict:
+        """Run one command and return its JSON answer. (The / : Gmail has a flag that is itself called `action`.)"""
         out = self._raw(service, action, flags, confirmed, timeout)
         if not out.strip():
             return {}

@@ -58,7 +58,7 @@ class ConnectTest(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.home = Path(folder.name)
         self.commands, self.logins, self.secret_files, self.made = [], [], [], 0
-        self.scopes, self.calendar_fails = "drive.file", False
+        self.scopes, self.calendar_fails, self.gmail_fails = "drive.file", False, False
         self.signed_in, self.fail_create, self.login_lines = False, False, ["Please open:", LINK, "Waiting..."]
         self.d = D.Drive(home=self.home, credentials=self.home / "client.json", find_exe=lambda: "gwscli.exe",
                          install=lambda: "gwscli.exe", run=self.run_cli, popen=self.start_login)
@@ -76,6 +76,8 @@ class ConnectTest(unittest.TestCase):
         elif action == "list_calendars":
             if self.calendar_fails:
                 return done('{"content": [{"text": "Calendar API has not been used"}], "isError": true}', 1)
+        elif action == "list_labels" and self.gmail_fails:
+            return done('{"content": [{"text": "Gmail API has not been used"}], "isError": true}', 1)
         elif action == "logout":
             self.signed_in = False
         elif action == "search_files":
@@ -291,6 +293,46 @@ class ConnectTest(unittest.TestCase):
         self.d.connect("calendar")
         self.finish("drive.file calendar")
         self.assertIn("has not been used", self.d.calendar_status()["error"])
+
+    # ---- Gmail: the same again
+
+    def gmail_on(self):
+        self.calendar_on()
+        folder = self.home / "plugins" / "google-mail"
+        folder.mkdir(parents=True, exist_ok=True)
+        for name in ("__init__.py", "changes.py"):
+            (folder / name).write_text("")
+            os.utime(folder / name, (time.time() - 60,) * 2)
+        (self.home / "config.yaml").write_text("plugins:\n  enabled: [drive, google-calendar, google-mail]\n")
+
+    def test_connecting_gmail_keeps_drive_and_calendar(self):
+        self.ready()
+        self.calendar_on()
+        with self.assertRaisesRegex(D.ConnectError, "Gmail safety guard"):
+            self.d.connect("gmail")
+        self.gmail_on()
+        self.scopes, self.signed_in = "drive.file calendar", True
+        self.d.connect("gmail")
+        self.assertEqual(self.commands[-1], ["auth", "login", "drive", "docs", "sheets", "calendar", "gmail"])
+        self.assertEqual((self.d.card_status("gmail")["state"], self.d.calendar_status()["state"]), ("waiting", "connected"))
+        self.finish("drive.file calendar gmail.modify gmail.send")
+        self.assertEqual([self.d.status()["state"], self.d.calendar_status()["state"], self.d.card_status("gmail")["state"]], ["connected"] * 3)
+
+    def test_gmail_needs_both_permissions_and_must_answer(self):
+        self.ready()
+        self.gmail_on()
+        self.d.connect("gmail")
+        self.finish("gmail.modify")  # the box for sending wasn't ticked
+        self.assertEqual(self.d.card_status("gmail")["state"], "ready")
+        self.assertIn("access to Gmail wasn't allowed", self.d.card_status("gmail")["error"])
+        self.gmail_fails = True
+        self.d.connect("gmail")
+        self.finish("gmail.modify gmail.send")
+        self.assertIn("has not been used", self.d.card_status("gmail")["error"])
+
+    def test_waits_long_enough_for_a_slow_link(self):
+        """Google's tool needed 26 seconds for Drive + Calendar + Gmail; a wait of 20 made connecting impossible."""
+        self.assertGreaterEqual(D.URL_WAIT, 60)
 
     def test_disconnect_ends_both(self):
         self.ready()

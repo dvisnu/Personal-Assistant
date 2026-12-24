@@ -14,6 +14,7 @@ const WORKING: Record<AgentId, string> = {
   weather: "Weather is checking the forecast…",
   drive: "Drive is looking in your Google Drive…",
   calendar: "Calendar is looking at your calendar…",
+  email: "Email is looking in your Gmail…",
 };
 
 /** Tiny formatter: **bold**, `code`, paragraphs. Model text is never rendered as HTML. */
@@ -23,10 +24,10 @@ export function RichText({ text }: { text: string }) {
     <>
       {paras.map((p, i) => (
         <p key={i} className="whitespace-pre-wrap [overflow-wrap:anywhere] [&+p]:mt-2.5">
-          {p.split(/(\*\*[^*]+\*\*|`[^`]+`|https:\/\/(?:(?:docs|drive|calendar|meet)\.google\.com|www\.google\.com\/calendar)\/[^\s)>\]]+)/g).map((part, j) =>
+          {p.split(/(\*\*[^*]+\*\*|`[^`]+`|https:\/\/(?:(?:docs|drive|calendar|meet|mail)\.google\.com|www\.google\.com\/calendar)\/[^\s)>\]]+)/g).map((part, j) =>
             part.startsWith("**") && part.endsWith("**") ? <b key={j} className="font-semibold">{part.slice(2, -2)}</b>
             : part.startsWith("`") && part.endsWith("`") ? <code key={j} className="rounded bg-[#f1f2f5] px-1 font-mono text-[12.5px]">{part.slice(1, -1)}</code>
-            : /^https:\/\/((docs|drive|calendar|meet)\.google\.com|www\.google\.com\/calendar)\//.test(part) ? <a key={j} href={part} target="_blank" rel="noreferrer" className="break-all text-accent hover:underline">{part}</a>
+            : /^https:\/\/((docs|drive|calendar|meet|mail)\.google\.com|www\.google\.com\/calendar)\//.test(part) ? <a key={j} href={part} target="_blank" rel="noreferrer" className="break-all text-accent hover:underline">{part}</a>
             : <Fragment key={j}>{part}</Fragment>,
           )}
         </p>
@@ -151,7 +152,7 @@ function ApprovalCard({ approval, onDecide }: { approval: Approval; onDecide: (a
         <span className="rounded border border-warn-line bg-surface px-1.5 py-px font-mono text-[12.5px]">{approval.path}</span>
       </div>
       {approval.code && (
-        <pre tabIndex={0} aria-label="What would run" className="max-h-72 overflow-auto whitespace-pre-wrap rounded-lg border border-line bg-surface p-3 font-mono text-[12.5px] [overflow-wrap:anywhere]">{approval.code}</pre>
+        <pre tabIndex={0} aria-label={approval.agent === "email" ? "The email" : "What would run"} className="max-h-72 overflow-auto whitespace-pre-wrap rounded-lg border border-line bg-surface p-3 font-mono text-[12.5px] [overflow-wrap:anywhere]">{approval.code}</pre>
       )}
       <div className="whitespace-pre-line text-[13px] text-muted [overflow-wrap:anywhere]">{approval.detail}</div>
       {approval.warning && (

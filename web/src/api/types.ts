@@ -2,7 +2,7 @@
 // Shapes follow what the Python code already returns (plugins/file-ops/fs.py,
 // plugins/knowledge-base/kb.py) and Hermes's Runs API events, simplified.
 
-export type AgentId = "argus" | "research" | "knowledge" | "files" | "news" | "weather" | "drive" | "calendar";
+export type AgentId = "argus" | "research" | "knowledge" | "files" | "news" | "weather" | "drive" | "calendar" | "email";
 
 // ---------- Files (storage/) ----------
 
@@ -81,8 +81,9 @@ export interface DriveStatus {
   folders: { name: string; purpose: string; root: boolean; url: string | null }[];
 }
 
+/** Google Calendar or Gmail. */
 export interface CalendarStatus {
-  /** checking = signed in, trying the calendar once. The rest as for Drive: one Google sign-in for both. */
+  /** checking = signed in, trying it once. The rest as for Drive: one Google sign-in for all of them. */
   state: "setup" | "ready" | "waiting" | "checking" | "connected";
   guardReady: boolean;
   error: string | null;
@@ -211,10 +212,10 @@ export interface Delegation {
 export interface ApprovalRequest {
   id: string;
   agent: AgentId;
-  action: "delete" | "overwrite" | "create" | "rename" | "move" | "rename and move" | "copy" | "edit" | "back up" | "restore" | "run" | "add" | "change" | "answer YES" | "answer NO" | "answer MAYBE";
+  action: "delete" | "overwrite" | "create" | "rename" | "move" | "rename and move" | "copy" | "edit" | "back up" | "restore" | "run" | "add" | "change" | "send" | "save as a draft" | "sort" | "add a rule" | "answer YES" | "answer NO" | "answer MAYBE";
   path: string;
   detail: string;
-  /** The full script or command, for "run": what a yes would really start. */
+  /** The full script or command for "run", or the full text of an email: what a yes would really start or send. */
   code?: string;
   /** Something that can't be taken back: who Google will email. */
   warning?: string;
