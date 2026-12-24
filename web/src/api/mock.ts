@@ -548,7 +548,7 @@ const delay = <T,>(v: T, ms = 120) => sleep(ms).then(() => v);
 const demoOnly = (): Promise<never> => Promise.reject(new ApiError("This is demo mode. Start the backend to connect an account.", 503));
 const demoModel = (id: string, name: string, provider: string, providerLabel: string, context: number | null, price: ModelInfo["price"] = null): ModelInfo =>
   ({ id, name, provider, providerLabel, short: ({ bedrock: "AWS", gemini: "Google" } as Record<string, string>)[provider] ?? providerLabel, context, price, ready: provider !== "bedrock", check: null, privacy: provider === "gemini" ? "Google's free tier may use what it reads to improve Google's products." : null });
-const demoAgent = (id: AgentId, name: string, models: string[], readsYourFiles = false) => ({ id, name, models, custom: null, readsYourFiles });
+const demoAgent = (id: AgentId, name: string, models: string[], readsYourFiles = false) => ({ id, name, models, readsYourFiles });
 const NEMOTRON = ["nemotron-3-ultra", "nemotron-3-ultra-openrouter"];
 const demoModels: ModelsState = {
   agents: [
@@ -569,7 +569,13 @@ const demoModels: ModelsState = {
     demoModel("aws-cohere-embed-v4", "Cohere Embed v4", "bedrock", "AWS Bedrock", null, { in: 0.12 }),
   ],
   embedding: "gemini-embedding-2", maxModels: 3,
-  aws: { connected: false, region: "us-west-2", regions: [{ id: "us-west-2", name: "US West (Oregon)" }] },
+  region: "us-west-2", regions: [{ id: "us-west-2", name: "US West (Oregon)" }], ready: true,
+  providers: [
+    { id: "nvidia", label: "NVIDIA", about: "Free. Runs Nemotron 3 Ultra, up to 40 requests a minute.", keyPage: "https://build.nvidia.com/settings/api-keys", connected: true },
+    { id: "openrouter", label: "OpenRouter", about: "Free. The same Nemotron 3 Ultra from a second company, useful as a backup.", keyPage: "https://openrouter.ai/settings/keys", connected: true },
+    { id: "gemini", label: "Google AI Studio", about: "Free. Runs Gemini 3.5 Flash Lite and Gemini's search by meaning.", keyPage: "https://aistudio.google.com/apikey", connected: true },
+    { id: "bedrock", label: "AWS Bedrock", about: "Paid: AWS bills you for what the agents use. One key for eight chat models and Cohere's search by meaning.", keyPage: "https://console.aws.amazon.com/bedrock/home#/api-keys", connected: false },
+  ],
 };
 const DRIVE_DEMO: DriveStatus = {
   state: "ready", guardReady: true, error: null, url: null, clientPage: "https://console.cloud.google.com/", notice: "", foldersReady: false,
@@ -579,7 +585,7 @@ const DRIVE_DEMO: DriveStatus = {
 };
 
 export const mockApi: Api = {
-  status: () => delay({ mode: "demo", hermes: "offline", model: "nemotron-3-ultra · NVIDIA" }),
+  status: () => delay({ mode: "demo", hermes: "offline", model: "nemotron-3-ultra · NVIDIA", ready: true }),
 
   files: {
     all: () => delay(everything()),
@@ -663,11 +669,11 @@ export const mockApi: Api = {
       if (mode !== "keyword") { record("embed"); embedToday++; }
       return delay(searchDocs(q, mode), 260);
     },
-    status: () => delay({ documents: files.size, passages: passages().length, fileTypes: [".md", ".txt", ".docx", ".pdf"], embeddings: "Gemini Embedding 2, cached", lastIndexed: minutesAgo(26) }),
+    status: () => delay({ documents: files.size, passages: passages().length, fileTypes: [".md", ".txt", ".docx", ".pdf"], embeddings: "Gemini Embedding 2, cached", meaning: true, lastIndexed: minutesAgo(26) }),
     async reindex() {
       await sleep(900);
       record("embed", 2); embedToday += 2;
-      return { documents: files.size, passages: passages().length, fileTypes: [".md", ".txt", ".docx", ".pdf"], embeddings: "Gemini Embedding 2, cached", lastIndexed: now().toISOString() };
+      return { documents: files.size, passages: passages().length, fileTypes: [".md", ".txt", ".docx", ".pdf"], embeddings: "Gemini Embedding 2, cached", meaning: true, lastIndexed: now().toISOString() };
     },
   },
 
@@ -703,8 +709,8 @@ export const mockApi: Api = {
       for (const m of [...demoModels.chat, ...demoModels.embeddings]) if (m.ready) m.check = m.id === "nemotron-3-ultra" ? { ok: false, detail: "Not available right now (demo)", at: now().toISOString() } : { ok: true, at: now().toISOString() };
       return structuredClone(demoModels);
     },
-    connectAws: () => demoOnly(),
-    disconnectAws: () => demoOnly(),
+    connect: () => demoOnly(),
+    disconnect: () => demoOnly(),
   },
   agents: {
     list: () => delay(AGENTS),

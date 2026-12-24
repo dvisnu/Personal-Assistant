@@ -13,9 +13,7 @@ import threading
 from datetime import datetime, timedelta
 from pathlib import Path
 
-import yaml
-
-from .config import AGENTS_DIR, HERMES_HOME, STORAGE, cohere, gemini, kb, registry, secret
+from .config import HERMES_HOME, STORAGE, cohere, gemini, kb, registry, secret
 from .costs import Costs
 from .storage import document_text
 
@@ -23,11 +21,10 @@ INJECTION = re.compile(r"ignore (all )?(previous|prior|above) instructions|note 
                        r"disregard (all|your) (previous|prior)|system prompt", re.I)
 
 
-def chosen_embedding() -> dict:
-    """The catalogue entry the knowledge agent uses (your choice, else its config.yaml)."""
-    config = yaml.safe_load((AGENTS_DIR / "knowledge" / "config.yaml").read_text(encoding="utf-8")) or {}
-    wanted = registry.current_embedding(registry.with_choices("knowledge", config))
-    return registry.find("embeddings", wanted or "gemini-embedding-2")
+def chosen_embedding() -> dict | None:
+    """The catalogue entry you picked on the Models page. None: search by meaning is off, or not decided."""
+    wanted = registry.choices()["embedding"]
+    return registry.find("embeddings", wanted) if wanted and wanted != registry.OFF else None
 
 
 class Usage:
@@ -67,8 +64,8 @@ class Search:
     def _open(self):
         root = self.root
         self.model = chosen_embedding()
-        self.key_name = registry.catalog()["providers"][self.model["provider"]]["key"]
-        key = secret(self.key_name)
+        self.key_name = registry.catalog()["providers"][self.model["provider"]]["key"] if self.model else None
+        key = secret(self.key_name) if self.key_name else None
         embedder, cache = None, None
         if key:
             if self.model["provider"] == "bedrock":
@@ -126,16 +123,17 @@ class Search:
             if mode != "keyword":
                 if not self.has_embeddings:
                     if mode == "meaning":
-                        raise RuntimeError(f"meaning search needs {self.key_name} in Hermes's .env")
+                        raise ValueError("search by meaning is off: pick a model for it on the Models page")
                 else:
                     usage.add("embed", self._embed_missing(chunks) + 1)
                     sim = self.base._similarities(q, chunks, ids)
             # Embeddings score EVERY passage; unrelated ones still land around 0.55-0.67 with
             # Gemini Embedding 2 (measured on the samples). Keep only clear matches: near the
             # best score and above that noise floor. Each model has its own floor (models/catalog.yaml).
-            best = max(sim.values(), default=0.0)
-            sim_rank = [i for i in sorted(sim, key=sim.get, reverse=True)
-                        if sim[i] >= max(self.model["floor"], best - self.model["spread"])][:20]
+            sim_rank = []
+            if sim:
+                least = max(self.model["floor"], max(sim.values()) - self.model["spread"])
+                sim_rank = [i for i in sorted(sim, key=sim.get, reverse=True) if sim[i] >= least][:20]
             if mode == "keyword":
                 order = kw_rank
             elif mode == "meaning":
@@ -170,7 +168,8 @@ class Search:
             "documents": len({c.file for c in chunks}) + len(self.base.skipped),
             "passages": len(chunks),
             "fileTypes": sorted(kb.SUPPORTED_EXTENSIONS),
-            "embeddings": f"{self.model['name']}, cached" if self.has_embeddings else "off (keyword only)",
+            "embeddings": f"{self.model['name']}, cached" if self.has_embeddings else "off (exact words only)",
+            "meaning": self.has_embeddings,
             "lastIndexed": self.last_indexed.isoformat(timespec="seconds") if self.last_indexed else None,
         }
 

@@ -40,8 +40,10 @@ export function KnowledgePage() {
   const mode = MODES.find((m) => m.id === params.get("mode"))?.id ?? "hybrid";
   const [query, setText] = useState(searched);
   useEffect(() => setText(searched), [searched]);
-  const { data: hits, error, loading, stale, reload } = useQuery(`search:${mode}:${searched}`, () => api.search.query(searched, mode), { version: storageVersion, once: true, keep: true });
-  const { data: index } = useQuery("index", () => api.search.status(), { version: storageVersion });
+  const { data: index, error: indexError } = useQuery("index", () => api.search.status(), { version: storageVersion });
+  const off = index?.meaning === false; // then every search is by exact words, whatever the URL says
+  const shown = off ? "keyword" : mode;
+  const { data: hits, error, loading, stale, reload } = useQuery(`search:${shown}:${searched}`, () => api.search.query(searched, shown), { version: storageVersion, once: true, keep: true, on: !!index || !!indexError });
   const [reindexing, setReindexing] = useKept("reindexing", false);
 
   function run(q: string, m: SearchMode) {
@@ -64,7 +66,7 @@ export function KnowledgePage() {
   }
 
   const files = new Set(hits?.map((h) => h.path));
-  const modeInfo = MODES.find((m) => m.id === mode)!;
+  const modeInfo = MODES.find((m) => m.id === shown)!;
 
   return (
     <div className="flex max-w-[1180px] flex-wrap items-start gap-6 px-4 py-6 nav:px-7">
@@ -84,13 +86,13 @@ export function KnowledgePage() {
           <div className="flex flex-wrap items-center gap-2">
             <div role="radiogroup" aria-label="Search mode" className="inline-flex rounded-[9px] border border-line bg-subtle p-0.5">
               {MODES.map((m) => (
-                <button key={m.id} type="button" role="radio" aria-checked={mode === m.id} onClick={() => { if (m.id !== mode) run(query || searched, m.id); }}
-                  className={cn("h-8 rounded-[7px] px-3.5 text-[13px] font-medium transition-colors", mode === m.id ? "bg-accent text-on-accent" : "text-body hover:text-ink")}>
+                <button key={m.id} type="button" role="radio" aria-checked={shown === m.id} disabled={off && m.id !== "keyword"} onClick={() => { if (m.id !== mode) run(query || searched, m.id); }}
+                  className={cn("h-8 rounded-[7px] px-3.5 text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45", shown === m.id ? "bg-accent text-on-accent" : "text-body enabled:hover:text-ink")}>
                   {m.label}
                 </button>
               ))}
             </div>
-            <span className="text-[13px] text-muted">{modeInfo.hint}</span>
+            <span className="text-[13px] text-muted">{modeInfo.hint}{off && <> Search by meaning is off. <Link to="/models" className="font-medium underline underline-offset-3">Pick a model for it</Link></>}</span>
           </div>
         </form>
 
@@ -99,7 +101,7 @@ export function KnowledgePage() {
         ) : !hits ? (
           <div className="flex flex-col gap-3">{[1, 2, 3].map((i) => <Skeleton key={i} className="h-24 rounded-xl" />)}</div>
         ) : hits.length === 0 ? (
-          <Card className={cn("transition-opacity", stale && "opacity-60")}><Empty icon={<Search size={28} />} title={`Nothing found for "${searched}"`}>Try other words, or switch to Meaning to find the same idea said differently.</Empty></Card>
+          <Card className={cn("transition-opacity", stale && "opacity-60")}><Empty icon={<Search size={28} />} title={`Nothing found for "${searched}"`}>{off ? "Try other words: only exact words count while search by meaning is off." : "Try other words, or switch to Meaning to find the same idea said differently."}</Empty></Card>
         ) : (
           <>
             <div className="text-[13px] text-muted">{hits.length} passage{hits.length === 1 ? "" : "s"} in {files.size} file{files.size === 1 ? "" : "s"}</div>
@@ -139,7 +141,7 @@ export function KnowledgePage() {
           <Button onClick={() => void reindex()} disabled={reindexing}>
             {reindexing ? <Spinner className="h-3.5 w-3.5" /> : <RefreshCw size={15} aria-hidden />}Re-index changed files
           </Button>
-          <div className="text-[13px] text-muted">Only new or changed passages are embedded again, so it costs a few requests.</div>
+          {!off && <div className="text-[13px] text-muted">Only new or changed passages are embedded again, so it costs a few requests.</div>}
         </Card>
         <section className="flex flex-col gap-2.5 rounded-[14px] bg-accent p-5 text-on-accent">
           <h2 className="text-[16px] font-semibold">Want an answer, not passages?</h2>

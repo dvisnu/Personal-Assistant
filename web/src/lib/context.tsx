@@ -15,6 +15,8 @@ interface ApiState {
   /** Bumped after any change to storage/, so screens showing files reload. */
   storageVersion: number;
   storageChanged: () => void;
+  /** Ask again now, e.g. after the last model was picked. */
+  refreshStatus: () => Promise<void>;
 }
 
 const ApiContext = createContext<ApiState | null>(null);
@@ -30,10 +32,10 @@ export function ApiProvider({ children, fallback }: { children: ReactNode; fallb
     try {
       const next = await a.status();
       setServerUp(true);
-      setStatus((s) => (s && s.mode === next.mode && s.hermes === next.hermes && s.model === next.model ? s : next));
+      setStatus((s) => (s && s.mode === next.mode && s.hermes === next.hermes && s.model === next.model && s.ready === next.ready ? s : next));
     } catch {
       setServerUp(false);
-      setStatus((s) => s ?? { mode: "live", hermes: "offline", model: "" });
+      setStatus((s) => s ?? { mode: "live", hermes: "offline", model: "", ready: true });
     }
   }, []);
 
@@ -56,8 +58,10 @@ export function ApiProvider({ children, fallback }: { children: ReactNode; fallb
     return () => document.removeEventListener("visibilitychange", onShow);
   }, [api, live, check]);
 
+  const refreshStatus = useCallback(async () => { if (api) await check(api); }, [api, check]);
+
   if (!api || !status) return <>{fallback}</>;
-  return <ApiContext.Provider value={{ api, status, serverUp, storageVersion, storageChanged }}>{children}</ApiContext.Provider>;
+  return <ApiContext.Provider value={{ api, status, serverUp, storageVersion, storageChanged, refreshStatus }}>{children}</ApiContext.Provider>;
 }
 
 export function useApi(): ApiState {

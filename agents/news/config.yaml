@@ -2,18 +2,7 @@
 # Created with: hermes profile create news --description "A short digest of recent news on a topic, with sources."
 # Applied by: python scripts/deploy.py news
 
-# Nemotron, like research: it must pick stories and really read pages before writing. Gemini
-# Lite skipped reading and labelled sources "(read)" anyway (Lesson 5.1), so no Lite fallback.
-model:
-  provider: nvidia
-  default: nvidia/nemotron-3-ultra-550b-a55b
-  base_url: https://integrate.api.nvidia.com/v1
-
-fallback_providers:
-  - provider: openrouter
-    model: nvidia/nemotron-3-ultra-550b-a55b:free
-    base_url: https://openrouter.ai/api/v1
-    api_mode: chat_completions
+# No model here on purpose: you pick it on the Models page (models/choices.json).
 
 # Least privilege: headlines (plugins/news-feed) + web search/extract. Nothing can write.
 platform_toolsets:

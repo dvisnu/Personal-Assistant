@@ -2,18 +2,7 @@
 # Created with: hermes profile create weather --description "Weather now and up to 16 days ahead for a named place."
 # Applied by: python scripts/deploy.py weather
 
-# Gemini Flash Lite, unlike the others: this is a "format-only specialist" (docs/models.md).
-# One obvious tool call, then a fixed format: what Lite is good at. It also has its own quota
-# (500/day), so weather doesn't use up the NVIDIA limit the other agents share.
-model:
-  provider: gemini
-  default: gemini-3.5-flash-lite
-  base_url: https://generativelanguage.googleapis.com/v1beta
-
-fallback_providers:
-  - provider: nvidia
-    model: nvidia/nemotron-3-ultra-550b-a55b
-    base_url: https://integrate.api.nvidia.com/v1
+# No model here on purpose: you pick it on the Models page (models/choices.json).
 
 # Least privilege: one read-only tool (plugins/weather).
 platform_toolsets:

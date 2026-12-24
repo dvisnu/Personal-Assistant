@@ -37,6 +37,8 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="Argus web UI", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 
 ALLOWED_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
+# What answers while models are still missing. Runs too: stopping or answering a running task must always work.
+BEFORE_SETUP = ("/api/status", "/api/models", "/api/runs/")
 
 
 @app.middleware("http")
@@ -57,6 +59,8 @@ async def guard(request: Request, call_next):
         safe_read = request.method == "GET"
         if not safe_read and request.headers.get("x-argus-client") != "web":
             return JSONResponse({"error": "missing X-Argus-Client header"}, status_code=403)
+        if not request.url.path.startswith(BEFORE_SETUP) and not await run(models.ready):
+            return JSONResponse({"error": "Finish the Models page first: Argus works once every agent has a model."}, status_code=409)
     return await call_next(request)
 
 
@@ -94,7 +98,7 @@ async def run(fn, *args):
 @app.get("/api/status")
 async def status():
     ok = await hermes.healthy()
-    return {"mode": "live", "hermes": "connected" if ok else "offline", "model": agents.main_model()}
+    return {"mode": "live", "hermes": "connected" if ok else "offline", "model": agents.main_model(), "ready": await run(models.ready)}
 
 
 @app.get("/api/agents")
@@ -118,7 +122,7 @@ async def budget():
         {"id": "nvidia", "label": "NVIDIA · tool steps from this UI (estimate)",
          "used": hermes.steps_last_minute(), "limit": 40, "per": "minute"},
     ]
-    if search.model["provider"] == "gemini":  # AWS has no daily free limit: it bills per use
+    if search.model and search.model["provider"] == "gemini":  # AWS has no daily free limit: it bills per use
         lines.append({"id": "embed", "label": "Gemini embeddings · from this UI", "used": usage.today("embed"), "limit": 1000, "per": "day"})
     return lines
 
@@ -270,9 +274,9 @@ class ChoicesBody(BaseModel):
     embedding: Optional[str] = None
 
 
-class AwsBody(BaseModel):
-    key: str = ""  # empty = keep the stored key, only change the region
-    region: str
+class KeyBody(BaseModel):
+    key: str = ""  # empty = keep the stored key (AWS: only change the region)
+    region: Optional[str] = None  # AWS only
 
 
 @app.get("/api/models")
@@ -295,14 +299,14 @@ async def test_models():
     return await run(models.test)
 
 
-@app.post("/api/models/aws")
-async def connect_aws(body: AwsBody):
-    return await run(models.connect_aws, body.key, body.region)
+@app.post("/api/models/keys/{provider}")
+async def connect_provider(provider: str, body: KeyBody):
+    return await run(models.connect, provider, body.key, body.region)
 
 
-@app.post("/api/models/aws/disconnect")
-async def disconnect_aws():
-    return await run(models.disconnect_aws)
+@app.post("/api/models/keys/{provider}/disconnect")
+async def disconnect_provider(provider: str):
+    return await run(models.disconnect, provider)
 
 
 # ---------------------------------------------------------------- search

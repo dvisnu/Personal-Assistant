@@ -1,8 +1,9 @@
 # Model allocation
 
-**Which model each agent uses is now picked on the web UI's Models page.** The list of models is
-`models/catalog.yaml`; your choices are saved in `models/choices.json` (only on your PC, not in git) and win over the defaults below
-(which are in `agents/<name>/config.yaml`). `scripts/deploy.py` respects them.
+**You pick every model on the web UI's Models page. There are no defaults.** Until each agent has a model with a key, and search by
+meaning has one or is off, the rest of Argus stays closed (`ready()` in `web/backend/models.py`). Keys for NVIDIA, OpenRouter, Google and
+AWS go in on the same page. The list of models is `models/catalog.yaml`; your choices are saved in `models/choices.json` (only on your
+PC, not in git), and `scripts/deploy.py` respects them.
 
 ## AWS Bedrock (added 2026-12-24, paid)
 
@@ -33,7 +34,9 @@ One Bedrock API key, entered on the Models page. USD per 1M tokens in `us-west-2
   and a few test requests plus the first Cohere indexing from before the list existed. The AWS bill has the last word.
 - Cohere's similarity floor is 0.27, measured on 13 sample questions + 5 the notes can't answer (Gemini's: 0.66).
 
-## Defaults (free tiers)
+## Which model fits which agent (free tiers)
+
+These were the defaults until 2026-12-24. Now they're only advice, with what we learned from testing.
 
 Limits: RPM = requests/minute, TPM = tokens/minute, RPD = requests/day.
 
@@ -70,8 +73,10 @@ personal data (private files, finances) should go through a model with better da
 Privacy is **system-wide**, not per agent: the knowledge agent's answer (quoting your
 documents) goes back to Argus, so it passes through Argus's providers too, fallbacks included.
 
-Status (Phase 4.3):
-- Knowledge agent: NVIDIA, then OpenRouter, same model. Gemini fallback deliberately removed.
+The Models page shows a warning next to a Google model on an agent that reads your files. The choice is yours.
+
+History:
+- Phase 4.3: knowledge agent on NVIDIA, then OpenRouter, same model. Gemini fallback deliberately removed.
 - **Decided 2026-12-11 (user):** Argus keeps its Gemini last-resort fallback, and Phase 4.4
   embeddings use Gemini Embedding 2 (Google AI Studio free tier). Accepted trade-off:
   document text may reach Google's free tier. Free-tier terms of NVIDIA's API and

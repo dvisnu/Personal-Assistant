@@ -26,27 +26,27 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
 }
 
 function Finder({ onClose }: { onClose: () => void }) {
-  const { api, storageVersion } = useApi();
+  const { api, status: { ready }, storageVersion } = useApi(); // not ready: only the Models page is open
   const { chats, newChat } = useChats();
   const { theme, setTheme } = useTheme();
   const navigate = useNavigate();
   const [, selectAgent] = useKept<AgentId>("agents.selected", "argus");
   const [, showAgent] = useKept("agents.open", false);
-  const { data: agents } = useQuery("agents", () => api.agents.list(), { once: true });
-  const { data: files } = useQuery("files", () => api.files.all(), { version: storageVersion, once: true });
+  const { data: agents } = useQuery("agents", () => api.agents.list(), { once: true, on: ready });
+  const { data: files } = useQuery("files", () => api.files.all(), { version: storageVersion, once: true, on: ready });
   const [text, setText] = useState("");
   const [cursor, setCursor] = useState(0);
   const list = useRef<HTMLUListElement>(null);
 
   const items = useMemo<Item[]>(() => [
-    ...NAV.map((n) => ({ key: n.to, label: n.label, hint: "Screen", icon: n.icon, run: () => void navigate(n.to) })),
-    { key: "new", label: "New chat", hint: "Action", icon: Plus, run: () => void newChat() },
+    ...NAV.filter((n) => ready || n.to === "/models").map((n) => ({ key: n.to, label: n.label, hint: "Screen", icon: n.icon, run: () => void navigate(n.to) })),
+    ...(ready ? [{ key: "new", label: "New chat", hint: "Action", icon: Plus, run: () => void newChat() }] : []),
     ...([["light", "Light colours", Sun], ["dark", "Dark colours", Moon], ["", "Same colours as Windows", Monitor]] as const)
       .filter(([id]) => id !== theme).map(([id, label, icon]) => ({ key: `theme${id}`, label, hint: "Action", also: "theme mode", icon, run: () => setTheme(id) })),
-    ...(agents ?? []).map((a) => ({ key: `agent${a.id}`, label: a.name, hint: "Agent", icon: Sparkles, run: () => { selectAgent(a.id); showAgent(true); void navigate("/agents"); } })),
-    ...(chats ?? []).map((c) => ({ key: `chat${c.id}`, label: c.title, hint: "Chat", icon: MessageSquare, run: () => void navigate(`/chat/${c.id}`) })),
-    ...(files ?? []).filter((f) => f.type === "file").map((f) => ({ key: `file${f.path}`, label: f.name, hint: parentOf(f.path) || "storage", also: "file", icon: FileText, run: () => void navigate(`/files?file=${encodeURIComponent(f.path)}`) })),
-  ], [agents, chats, files, navigate, newChat, selectAgent, setTheme, showAgent, theme]);
+    ...(ready && agents || []).map((a) => ({ key: `agent${a.id}`, label: a.name, hint: "Agent", icon: Sparkles, run: () => { selectAgent(a.id); showAgent(true); void navigate("/agents"); } })),
+    ...(ready && chats || []).map((c) => ({ key: `chat${c.id}`, label: c.title, hint: "Chat", icon: MessageSquare, run: () => void navigate(`/chat/${c.id}`) })),
+    ...(ready && files || []).filter((f) => f.type === "file").map((f) => ({ key: `file${f.path}`, label: f.name, hint: parentOf(f.path) || "storage", also: "file", icon: FileText, run: () => void navigate(`/files?file=${encodeURIComponent(f.path)}`) })),
+  ], [agents, chats, files, navigate, newChat, ready, selectAgent, setTheme, showAgent, theme]);
 
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
   const found = items
@@ -63,7 +63,7 @@ function Finder({ onClose }: { onClose: () => void }) {
       <div className="flex items-center gap-3 border-b border-line px-4">
         <Search size={19} className="shrink-0 text-muted" aria-hidden />
         <input autoFocus role="combobox" aria-expanded aria-controls="found" aria-activedescendant={found[current] ? `found-${current}` : undefined} aria-label="Search" autoComplete="off" spellCheck={false}
-          placeholder="Files, chats, agents, screens" value={text} onChange={(e) => { setText(e.target.value); setCursor(0); }}
+          placeholder={ready ? "Files, chats, agents, screens" : "Finish the Models page first"} value={text} onChange={(e) => { setText(e.target.value); setCursor(0); }}
           onKeyDown={(e) => {
             const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
             if (step && found.length) { e.preventDefault(); setCursor((current + step + found.length) % found.length); }
