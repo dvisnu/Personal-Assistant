@@ -53,13 +53,13 @@ export interface Api {
   models: {
     state(): Promise<ModelsState>;
     costs(): Promise<AwsCosts>;
-    /** Agent id -> its model and backups. Only what changed. */
+    /** Agent id -> its model and backups. Only what changed. embedding: a model's id or "off". */
     save(agents: Record<string, string[]>, embedding?: string): Promise<ModelsState>;
     /** One tiny request to every model that has a key. */
     test(): Promise<ModelsState>;
-    /** An empty key keeps the stored one and only changes the region. */
-    connectAws(key: string, region: string): Promise<ModelsState>;
-    disconnectAws(): Promise<ModelsState>;
+    /** Checks the key, then stores it. An empty key keeps the stored one; region is for AWS only. */
+    connect(provider: string, key: string, region?: string): Promise<ModelsState>;
+    disconnect(provider: string): Promise<ModelsState>;
   };
   chat: {
     list(): Promise<ChatSummary[]>;
@@ -193,8 +193,8 @@ export const liveApi: Api = {
     costs: () => call("GET", "/api/models/costs"),
     save: (agents, embedding) => call("POST", "/api/models", { agents, embedding }),
     test: () => call("POST", "/api/models/test"),
-    connectAws: (key, region) => call("POST", "/api/models/aws", { key, region }),
-    disconnectAws: () => call("POST", "/api/models/aws/disconnect"),
+    connect: (provider, key, region) => call("POST", `/api/models/keys/${encodeURIComponent(provider)}`, { key, region }),
+    disconnect: (provider) => call("POST", `/api/models/keys/${encodeURIComponent(provider)}/disconnect`),
   },
   chat: {
     list: () => call("GET", "/api/chats"),

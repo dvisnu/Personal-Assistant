@@ -1132,3 +1132,19 @@ The audit log was empty.
   `tasks`, and ignores it anywhere else without a word. Claude wrote it correctly anyway; Gemini copied our example. The helper then ran
   as a second Argus, without the specialist's limits. Now the examples are right, and `argus-guard/routing.py` refuses the wrong form.
 - **Silent is worse than broken.** That run still gave a weather answer that looked fine. Only the list of tools it used showed the problem.
+
+## Lesson 25: Nothing chosen for you (Models page, `web/backend/models.py`)
+
+- **A default is a decision made for somebody else.** Which company reads your notes, and who pays, is yours to decide. So the repo no
+  longer names a model. You connect a company, then pick.
+- **"No" is not the same as "not yet".** Search by meaning has three states: a model, off, and not decided. With only two we couldn't
+  tell a new user from someone who switched it off on purpose.
+- **A gate belongs in the server.** The page hides what doesn't work yet, but anybody can still type an address. So the server refuses too
+  (error 409, "not in this state"). The page is the friendly half, the server the real one. (A name for this: **defence in depth**.)
+- **Leave the emergency exit open.** Stopping a running task, or answering its question, works even while the gate is closed.
+- **Two sources must agree.** An agent counts as set up when you picked its model AND Hermes really uses a model from the list. Looking
+  only at our own file would say "ready" for something that isn't.
+- **"The key is wrong" and "the model is down" are different.** A wrong key is refused. A right key whose model is down is saved, and the
+  page says so. If nobody could be reached, it isn't saved, because it wasn't checked.
+- **Asked often, so make it cheap.** The gate runs on every request. Reading the settings files again each time was slow, so we remember
+  them until the file changes. (A name for this: a **cache**.)

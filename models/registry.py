@@ -1,11 +1,12 @@
 """Which model each agent uses: the catalogue (catalog.yaml) + your choices (choices.json).
 
 Used by BOTH scripts/deploy.py and the web backend, so a deploy never undoes what you picked on the
-Models page. An agent without a saved choice keeps what its agents/<name>/config.yaml says.
+Models page. There are no default models: an agent without a saved choice has none.
 """
 from __future__ import annotations
 
 import copy
+import functools
 import json
 import os
 from pathlib import Path
@@ -17,14 +18,21 @@ CATALOG = HERE / "catalog.yaml"
 CHOICES = HERE / "choices.json"
 MAX_MODELS = 3  # the main model and up to two backups
 KB = ("plugins", "entries", "knowledge-base", "settings")
+OFF = "off"  # search by meaning switched off by you; None = you haven't decided yet
 
 
-def catalog() -> dict:
+@functools.lru_cache(maxsize=1)
+def _catalog(_changed: int) -> dict:
     return yaml.safe_load(CATALOG.read_text(encoding="utf-8"))
 
 
+def catalog() -> dict:
+    """Your own copy each time. The file is only read again when it changed: that takes 30x longer."""
+    return copy.deepcopy(_catalog(CATALOG.stat().st_mtime_ns))
+
+
 def choices(path: Path | None = None) -> dict:
-    """{"region": "us-west-2", "agents": {"drive": ["model id", "backup id"]}, "embedding": "id"}"""
+    """{"region": "us-west-2", "agents": {"drive": ["model id", "backup id"]}, "embedding": "id", "off" or None}"""
     try:
         saved = json.loads((path or CHOICES).read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -96,7 +104,9 @@ def model_settings(ids: list[str], region: str) -> dict:
 
 
 def embedding_settings(embedding_id: str, region: str) -> dict:
-    """knowledge-base plugin settings for one embedding model."""
+    """knowledge-base plugin settings for one embedding model, or for OFF (search by exact words only)."""
+    if embedding_id == OFF:
+        return {"embedding_model": ""}  # said out loud: a deploy only sets values, it never removes one
     m = find("embeddings", embedding_id)
     out = {"embedding_provider": m["provider"], "embedding_model": m["model"], "embedding_dims": m["dims"]}
     if m["provider"] == "bedrock":

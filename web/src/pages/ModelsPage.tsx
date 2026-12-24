@@ -1,10 +1,11 @@
-import { useState } from "react";
-import { AlertTriangle, Check, ChevronDown, Cloud, ExternalLink, FlaskConical, KeyRound } from "lucide-react";
+import { useNavigate } from "react-router";
+import { AlertTriangle, Check, ChevronDown, FlaskConical } from "lucide-react";
 import type { AgentId, AgentModels, ModelInfo, ModelsState } from "../api/types";
 import { useApi, useToast } from "../lib/context";
 import { cn, errorText, formatAgo, formatWhen } from "../lib/format";
 import { setQuery, useKept, usePoll, useQuery } from "../lib/query";
-import { AGENT_DOT, AGENT_TEXT, Button, Card, CardTitle, Dialog, Field, inputClass, LoadError, PageHeader, Skeleton, Spinner } from "../components/ui";
+import { ProviderKeys } from "../components/ProviderKeys";
+import { AGENT_DOT, AGENT_TEXT, Button, Card, CardTitle, inputClass, LoadError, PageHeader, Skeleton, Spinner } from "../components/ui";
 
 interface Draft { agents: Partial<Record<AgentId, string[]>>; embedding?: string }
 const EMPTY: Draft = { agents: {} };
@@ -18,8 +19,8 @@ const slots = (ids: string[], max: number) => Array.from({ length: max }, (_, i)
 const packed = (ids: string[]) => ids.filter(Boolean);
 const same = (a: string[], b: string[]) => packed(a).join("|") === packed(b).join("|");
 
-function ModelSelect({ label, value, models, optional, custom, disabled, onChange }: {
-  label: string; value: string; models: ModelInfo[]; optional?: boolean; custom?: string | null; disabled?: boolean; onChange: (id: string) => void;
+function ModelSelect({ label, value, models, optional, empty = "Pick a model", disabled, onChange }: {
+  label: string; value: string; models: ModelInfo[]; optional?: boolean; empty?: string; disabled?: boolean; onChange: (id: string) => void;
 }) {
   const groups = [...new Set(models.map((m) => m.providerLabel))];
   return (
@@ -28,7 +29,7 @@ function ModelSelect({ label, value, models, optional, custom, disabled, onChang
         aria-label={label} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}
         className={cn(inputClass, "cursor-pointer appearance-none truncate pr-8 text-[13px] disabled:cursor-not-allowed disabled:opacity-60", !value && "text-muted")}
       >
-        {optional ? <option value="">None</option> : !value && <option value="" disabled>{custom ? `Set outside this page: ${custom}` : "Pick a model"}</option>}
+        {optional ? <option value="">None</option> : !value && <option value="" disabled>{empty}</option>}
         {groups.map((g) => {
           const list = models.filter((m) => m.providerLabel === g);
           return (
@@ -51,89 +52,28 @@ function CheckResult({ model }: { model: ModelInfo }) {
     : <span className="flex items-start gap-1.5 text-danger"><AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden /><span className="min-w-0 break-words">{model.check.detail}</span></span>;
 }
 
-function AwsCard({ state, onState }: { state: ModelsState; onState: (s: ModelsState) => void }) {
-  const { api } = useApi();
-  const toast = useToast();
-  const { connected, region: current, regions } = state.aws;
-  const [key, setKey] = useState(""); // only here: a key has no business outliving this form
-  const [region, setRegion] = useKept<string>("models.region", current);
-  const [editing, setEditing] = useKept("models.awsEditing", false);
-  const [busy, setBusy] = useKept<string | null>("models.awsBusy", null);
-  const [error, setError] = useKept<string | null>("models.awsError", null);
-  const [confirming, setConfirming] = useState(false);
-  const open = !connected || editing;
-
-  async function act(name: string, fn: () => Promise<ModelsState>, done: string) {
-    setBusy(name);
-    setError(null);
-    try {
-      const next = await fn();
-      onState(next);
-      setKey("");
-      setEditing(false);
-      const failed = Object.keys(next.errors ?? {});
-      toast(failed.length ? { title: "Some agents kept their old region", body: failed.join(", "), tone: "error" } : { title: done });
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setBusy(null);
-    }
-  }
-
+/** What still has to happen before the rest of Argus works. */
+function SetupSteps({ state, unpicked, embeddingPicked }: { state: ModelsState; unpicked: string[]; embeddingPicked: boolean }) {
+  const save = "Picked. Press Save to use it.";
+  const steps = [
+    { done: state.providers.some((p) => p.connected), label: "Connect at least one company", detail: "Under Keys. Google, NVIDIA and OpenRouter are free, AWS is paid." },
+    { done: state.agents.every((a) => a.models.length), label: "Pick a model for every agent", detail: unpicked.length ? `Still without one: ${unpicked.join(", ")}.` : save },
+    { done: state.embedding !== null, label: "Decide on search by meaning", detail: embeddingPicked ? save : "Pick a model for it, or turn it off." },
+  ];
   return (
-    <Card className="flex flex-col gap-4 p-5" aria-label="AWS Bedrock">
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-ground text-body"><Cloud size={22} aria-hidden /></span>
-        <div className="min-w-0 flex-[1_1_260px]">
-          <div className="flex flex-wrap items-center gap-2">
-            <CardTitle>AWS Bedrock</CardTitle>
-            <span role="status" className={cn("rounded-full px-2 py-0.5 text-[12px] font-medium", connected ? "bg-knowledge-tint text-knowledge" : "bg-ground text-muted")}>{connected ? "Connected" : "Not connected"}</span>
-          </div>
-          <p className="text-[13px] text-muted">
-            {connected ? <>Region: {regions.find((r) => r.id === current)?.name ?? current}. AWS bills you for what the agents use.</>
-              : <>One key for the eight AWS chat models and Cohere's embeddings. Paid: AWS bills you for what the agents use.</>}
-          </p>
-        </div>
-        {connected && !editing && <>
-          <Button disabled={!!busy} onClick={() => { setRegion(current); setError(null); setEditing(true); }}><KeyRound size={15} aria-hidden />Change key or region</Button>
-          <Button variant="danger" disabled={!!busy} onClick={() => setConfirming(true)}>Remove key</Button>
-        </>}
+    <Card className="flex flex-col gap-3 p-5" aria-label="Set up Argus">
+      <div>
+        <CardTitle>Set up Argus</CardTitle>
+        <p className="text-[13px] text-muted">{steps.every((s) => s.done) ? "Everything is picked, but a key is missing for a model in use. Connect that company again, or pick another model." : "Chat and the other screens open once these are done and saved."}</p>
       </div>
-
-      {open && (
-        <form className="flex flex-col gap-3 rounded-lg border border-line-soft bg-subtle p-4" onSubmit={(e) => { e.preventDefault(); void act("connect", () => api.models.connectAws(key, region), "AWS Bedrock is connected"); }}>
-          <div className="flex flex-wrap gap-3">
-            <div className="min-w-0 flex-[3_1_280px]">
-              <Field id="aws-key" label="Bedrock API key" hint={connected ? "Leave empty to keep the key you have." : <>Get one from <a className="inline-flex items-center gap-1 font-medium text-accent underline" href="https://console.aws.amazon.com/bedrock/home#/api-keys" target="_blank" rel="noreferrer">AWS, under API keys<ExternalLink size={12} aria-hidden /></a>. It's stored only on this PC, with your other keys.</>}>
-                <input id="aws-key" type="password" autoComplete="off" spellCheck={false} className={inputClass} value={key} disabled={!!busy} onChange={(e) => setKey(e.target.value)} />
-              </Field>
-            </div>
-            <div className="min-w-0 flex-[2_1_200px]">
-              <Field id="aws-region" label="Region" hint="Where AWS runs the models. All of these have every model.">
-                <select id="aws-region" className={cn(inputClass, "cursor-pointer")} value={region} disabled={!!busy} onChange={(e) => setRegion(e.target.value)}>
-                  {regions.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-                </select>
-              </Field>
-            </div>
-          </div>
-          {error && <div role="alert" className="break-words rounded-lg border border-warn-line bg-warn-bg px-3.5 py-2.5 text-[13px]">{error}</div>}
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="submit" variant="primary" disabled={!!busy || (!connected && !key.trim())}>{busy === "connect" && <Spinner />}{busy === "connect" ? "Checking every model…" : connected ? "Check and save" : "Connect"}</Button>
-            {connected && <Button disabled={!!busy} onClick={() => { setKey(""); setEditing(false); setError(null); }}>Cancel</Button>}
-            <span className="text-[12px] text-muted">Sends "Say hi" to each AWS model first. That costs far less than a cent.</span>
-          </div>
-        </form>
-      )}
-      {!open && error && <div role="alert" className="break-words rounded-lg border border-warn-line bg-warn-bg px-3.5 py-2.5 text-[13px]">{error}</div>}
-
-      <Dialog
-        open={confirming} onClose={() => setConfirming(false)} title="Remove the AWS key?"
-        description="The key is deleted from this PC. It keeps existing at AWS until you delete it there too."
-        footer={<>
-          <Button onClick={() => setConfirming(false)}>Keep it</Button>
-          <Button variant="danger" onClick={() => { setConfirming(false); void act("disconnect", () => api.models.disconnectAws(), "AWS key removed"); }}>Remove key</Button>
-        </>}
-      />
+      <ol className="flex flex-col gap-2.5">
+        {steps.map((s, i) => (
+          <li key={s.label} className="flex items-start gap-3 text-[13px]">
+            <span className={cn("grid h-6 w-6 shrink-0 place-items-center rounded-full text-[12px] font-semibold", s.done ? "bg-knowledge-tint text-knowledge" : "bg-ground text-body")}>{s.done ? <Check size={14} aria-label="Done" /> : i + 1}</span>
+            <span className="min-w-0 pt-0.5"><b className={s.done ? "font-medium text-muted" : undefined}>{s.label}</b>{!s.done && s.detail && <span className="block text-muted">{s.detail}</span>}</span>
+          </li>
+        ))}
+      </ol>
     </Card>
   );
 }
@@ -202,8 +142,9 @@ function CostsCard({ version }: { version: unknown }) {
 }
 
 export function ModelsPage() {
-  const { api } = useApi();
+  const { api, refreshStatus } = useApi();
   const toast = useToast();
+  const navigate = useNavigate();
   const { data: state, error, reload } = useQuery("models", () => api.models.state());
   // Kept above the page: half-made choices and a running save survive a look at another screen.
   const [draft, setDraft] = useKept<Draft>("models.draft", EMPTY);
@@ -214,7 +155,7 @@ export function ModelsPage() {
   if (!state) return <div className="flex flex-col gap-5 px-5 py-6 sm:px-7"><PageHeader title="Models" /><Skeleton className="h-28" /><Skeleton className="h-96" /></div>;
 
   const max = state.maxModels;
-  const onState = (s: ModelsState) => setQuery("models", s);
+  const onState = (s: ModelsState) => { setQuery("models", s); if (s.ready !== state.ready) void refreshStatus(); };
   const byId = new Map(state.chat.map((m) => [m.id, m]));
   const chosen = (a: AgentModels) => draft.agents[a.id] ?? slots(a.models, max);
   const changed = state.agents.filter((a) => draft.agents[a.id] && !same(draft.agents[a.id]!, a.models) && draft.agents[a.id]![0]);
@@ -231,6 +172,12 @@ export function ModelsPage() {
     setDraft({ ...draft, agents: { ...draft.agents, [a.id]: [main, ...slots(packed(next.slice(1)), max - 1)] } });
   }
 
+  /** Setting up nine agents one by one is a chore: one model for all that have none. */
+  const empty = state.agents.filter((a) => !chosen(a)[0]);
+  function fill(id: string) {
+    setDraft({ ...draft, agents: { ...draft.agents, ...Object.fromEntries(empty.map((a) => [a.id, slots([id], max)])) } });
+  }
+
   async function save() {
     setBusy("save");
     setFailed({});
@@ -242,7 +189,9 @@ export function ModelsPage() {
       // keep only what didn't go through, so it can be tried again
       setDraft({ agents: Object.fromEntries(Object.entries(draft.agents).filter(([id]) => errors[id])), embedding: errors.embedding ? draft.embedding : undefined });
       const n = Object.keys(errors).length;
-      toast(n ? { title: n === 1 ? "One change wasn't saved" : `${n} changes weren't saved`, body: Object.values(errors)[0], tone: "error" } : { title: "Saved", body: "Used from your next message." });
+      toast(n ? { title: n === 1 ? "One change wasn't saved" : `${n} changes weren't saved`, body: Object.values(errors)[0], tone: "error" } : next.ready && !state!.ready
+        ? { title: "Argus is ready", body: "You can change all of this here at any time.", action: { label: "Open chat", run: () => void navigate("/chat") } }
+        : { title: "Saved", body: "Used from your next message." });
     } catch (e) {
       toast({ title: "Couldn't save the models", body: errorText(e), tone: "error" });
       await reload();
@@ -268,9 +217,16 @@ export function ModelsPage() {
     <div className="flex flex-col gap-5 px-5 py-6 sm:px-7">
       <PageHeader title="Models" description="Pick the AI model each agent uses. If it's down, its backups take over in order." />
 
-      <AwsCard state={state} onState={onState} />
+      {!state.ready && <SetupSteps state={state} unpicked={empty.map((a) => a.name)} embeddingPicked={!!embedding} />}
+      <ProviderKeys state={state} onState={onState} />
 
       <section aria-label="Model per agent" className="overflow-x-auto rounded-xl border border-line bg-surface">
+        {empty.length > 1 && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3.5 py-3 text-[13px]">
+            <span>{empty.length} agents have no model yet. Use the same one for all of them:</span>
+            <div className="w-full max-w-[300px]"><ModelSelect label="Model for every agent without one" value="" models={state.chat} disabled={busy === "save"} onChange={fill} /></div>
+          </div>
+        )}
         <table className="w-full min-w-[820px] border-separate border-spacing-0 text-[13px]">
           <thead>
             <tr className="text-left text-[12px] text-muted">
@@ -293,7 +249,7 @@ export function ModelsPage() {
                   {ids.map((id, i) => (
                     <td key={i} className={cn(cell, "max-w-0")}>
                       <ModelSelect
-                        label={`${a.name}: ${SLOTS[i].toLowerCase()}`} value={id} models={state.chat} optional={i > 0} custom={a.custom}
+                        label={`${a.name}: ${SLOTS[i].toLowerCase()}`} value={id} models={state.chat} optional={i > 0}
                         disabled={busy === "save" || (i > 0 && !ids[i - 1])} onChange={(v) => pick(a, i, v)}
                       />
                       {i === 0 && failed[a.id] && <div role="alert" className="mt-1.5 break-words text-[12px] text-danger">{failed[a.id]}</div>}
@@ -311,7 +267,7 @@ export function ModelsPage() {
       <Card className="flex flex-col gap-3 p-5">
         <div>
           <CardTitle>Search by meaning</CardTitle>
-          <p className="text-[13px] text-muted">The embedding model turns your documents into numbers, so the knowledge agent can find text that means the same. After a change, all your documents are sent to the new one once.</p>
+          <p className="text-[13px] text-muted">The embedding model turns your documents into numbers, so the knowledge agent can find text that means the same. After a change, all your documents are sent to the new one once. Turned off, only exact words are found and nothing is sent.</p>
         </div>
         <div role="radiogroup" aria-label="Embedding model" className="flex flex-wrap gap-3">
           {state.embeddings.map((m) => (
@@ -325,6 +281,14 @@ export function ModelsPage() {
               </span>
             </label>
           ))}
+          <label className={cn("flex min-w-0 flex-[1_1_260px] cursor-pointer items-start gap-3 rounded-lg border p-3.5 text-[13px] hover:bg-subtle", embedding === "off" ? "border-accent bg-accent/5" : "border-line")}>
+            <input type="radio" name="embedding" className="mt-0.5 h-4 w-4 accent-[var(--color-accent)]" checked={embedding === "off"} disabled={busy === "save"} onChange={() => setDraft({ ...draft, embedding: "off" })} />
+            <span className="flex min-w-0 flex-col gap-0.5">
+              <b>Off</b>
+              <span className="text-muted">Exact words only · Free</span>
+              <span className="text-[12px] text-muted">"Doctor" won't find a note that says "GP".</span>
+            </span>
+          </label>
         </div>
         {failed.embedding && <div role="alert" className="break-words text-[12px] text-danger">{failed.embedding}</div>}
       </Card>
@@ -365,7 +329,7 @@ export function ModelsPage() {
 
       {count > 0 && (
         <div className="sticky bottom-4 z-10 flex animate-rise flex-wrap items-center gap-x-5 gap-y-3 rounded-xl border border-line bg-surface px-5 py-3.5 shadow-lg" role="region" aria-label="Unsaved changes">
-          <span className="text-[13px]" role="status">{busy === "save" ? "Saving. This takes a few seconds…" : <><b>{count === 1 ? "1 change" : `${count} changes`}</b> not saved yet</>}</span>
+          <span className="text-[13px]" role="status">{busy === "save" ? "Saving. This can take up to a minute…" : <><b>{count === 1 ? "1 change" : `${count} changes`}</b> not saved yet</>}</span>
           <div className="flex gap-2">
             <Button disabled={busy === "save"} onClick={() => { setDraft(EMPTY); setFailed({}); }}>Discard</Button>
             <Button variant="primary" disabled={!!busy} onClick={() => void save()}>{busy === "save" && <Spinner />}Save</Button>

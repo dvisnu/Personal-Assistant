@@ -63,6 +63,7 @@ export interface IndexStatus {
   passages: number;
   fileTypes: string[];
   embeddings: string; // "Gemini Embedding 2, cached"
+  meaning: boolean; // search by meaning is on
   lastIndexed: string | null;
 }
 
@@ -139,20 +140,34 @@ export interface ModelInfo {
 export interface AgentModels {
   id: AgentId;
   name: string;
-  /** The model it uses, then its backups. */
+  /** The model it uses, then its backups. Empty: none picked yet. */
   models: string[];
-  /** Set when Hermes uses a model that isn't in our list. */
-  custom?: string | null;
   readsYourFiles: boolean;
+}
+
+/** A company that runs models. One key each. */
+export interface Provider {
+  id: string;
+  label: string;
+  about: string;
+  /** Where to get a key. */
+  keyPage: string;
+  connected: boolean;
 }
 
 export interface ModelsState {
   agents: AgentModels[];
   chat: ModelInfo[];
   embeddings: ModelInfo[];
+  /** A model's id, "off" = exact words only, null = not decided yet. */
   embedding: string | null;
   maxModels: number;
-  aws: { connected: boolean; region: string; regions: { id: string; name: string }[] };
+  providers: Provider[];
+  /** Where AWS runs its models. */
+  region: string;
+  regions: { id: string; name: string }[];
+  /** Everything is picked and has a key: the rest of Argus works. */
+  ready: boolean;
   /** After saving: who kept the old model, and why (agent id, or "embedding"). */
   errors?: Record<string, string>;
 }
@@ -176,6 +191,8 @@ export interface SystemStatus {
   mode: "live" | "demo";
   hermes: "connected" | "offline";
   model: string;
+  /** false: models are still missing, so only the Models page works. */
+  ready: boolean;
 }
 
 // ---------- Chat ----------

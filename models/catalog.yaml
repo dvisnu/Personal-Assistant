@@ -14,16 +14,22 @@ providers:
   nvidia:
     label: NVIDIA
     key: NVIDIA_API_KEY
+    key_page: https://build.nvidia.com/settings/api-keys
+    about: Free. Runs Nemotron 3 Ultra, up to 40 requests a minute.
     base_url: https://integrate.api.nvidia.com/v1
   openrouter:
     label: OpenRouter
     key: OPENROUTER_API_KEY
+    key_page: https://openrouter.ai/settings/keys
+    about: Free. The same Nemotron 3 Ultra from a second company, useful as a backup.
     base_url: https://openrouter.ai/api/v1
     api_mode: chat_completions
   gemini:
     label: Google AI Studio
     short: Google
     key: GOOGLE_API_KEY
+    key_page: https://aistudio.google.com/apikey
+    about: Free. Runs Gemini 3.5 Flash Lite and Gemini's search by meaning.
     base_url: https://generativelanguage.googleapis.com/v1beta
     # Shown next to agents that read your own files (docs/models.md, Privacy)
     privacy: Google's free tier may use what it reads to improve Google's products.
@@ -31,6 +37,8 @@ providers:
     label: AWS Bedrock
     short: AWS
     key: AWS_BEARER_TOKEN_BEDROCK
+    key_page: https://console.aws.amazon.com/bedrock/home#/api-keys
+    about: "Paid: AWS bills you for what the agents use. One key for eight chat models and Cohere's search by meaning."
     base_url: https://bedrock-runtime.{region}.amazonaws.com
 
 chat:

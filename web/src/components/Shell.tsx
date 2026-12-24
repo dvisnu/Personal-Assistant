@@ -1,11 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
-import { Cpu, Folder, Menu, MessageSquare, Plug, Plus, Search, SlidersHorizontal, X } from "lucide-react";
+import { Cpu, Folder, Lock, Menu, MessageSquare, Plug, Plus, Search, SlidersHorizontal, X } from "lucide-react";
 import type { ChatSummary } from "../api/types";
 import { ChatStore, useActivity, type Activity } from "../chat/store";
 import { useApi, useToast } from "../lib/context";
 import { cn, errorText, formatAgo } from "../lib/format";
 import { usePoll } from "../lib/query";
+import { SetupGate } from "./SetupGate";
 
 // ---------- chats list, shared by the sidebar and the chat screen ----------
 
@@ -35,6 +36,7 @@ function ChatsProvider({ children }: { children: ReactNode }) {
   known.current = chats;
 
   const refresh = useCallback(async () => {
+    if (!status.ready) return; // no chats before the models are picked
     try {
       const list = await api.chat.list();
       setError(null);
@@ -46,7 +48,7 @@ function ChatsProvider({ children }: { children: ReactNode }) {
     } catch (e) {
       setError(errorText(e));
     }
-  }, [api]);
+  }, [api, status.ready]);
 
   const creating = useRef<Promise<string> | null>(null);
   const emptyChat = useCallback(() => {
@@ -193,6 +195,11 @@ function Sidebar({ places, onNavigate }: { places: Record<string, string>; onNav
           const active = section(pathname) === to;
           // From elsewhere: back to where you were. Already there: to its start (a chat stays open).
           const target = active && to !== "/chat" ? to : places[to] ?? to;
+          if (!status.ready && to !== "/models") return (
+            <span key={to} aria-disabled title="Finish the Models page first" className="flex h-11 cursor-not-allowed items-center gap-2.5 rounded-lg px-2.5 opacity-45">
+              <Icon size={18} strokeWidth={1.8} aria-hidden />{label}<Lock size={13} className="ml-auto" aria-hidden />
+            </span>
+          );
           return (
             <Link
               key={to}
@@ -215,7 +222,7 @@ function Sidebar({ places, onNavigate }: { places: Record<string, string>; onNav
       <div className="flex min-h-0 flex-1 flex-col gap-1">
         <div className="flex items-center justify-between px-2.5 pb-1">
           <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#9ca3af]">Recent chats</span>
-          <button aria-label="New chat" onClick={() => { void newChat(); onNavigate?.(); }} className="grid h-7 w-7 place-items-center rounded-md hover:bg-rail-hover hover:text-white">
+          <button aria-label="New chat" disabled={!status.ready} onClick={() => { void newChat(); onNavigate?.(); }} className="grid h-7 w-7 place-items-center rounded-md enabled:hover:bg-rail-hover enabled:hover:text-white disabled:cursor-not-allowed disabled:opacity-45">
             <Plus size={16} />
           </button>
         </div>
@@ -312,7 +319,7 @@ function Frame() {
             <b>Demo mode:</b> the backend isn't running, so this uses a copy of your sample files and nothing on disk changes.
           </div>
         )}
-        <Outlet />
+        <SetupGate><Outlet /></SetupGate>
       </div>
     </div>
   );

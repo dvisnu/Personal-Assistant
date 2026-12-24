@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
+from unittest import mock
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 sys.path.insert(0, str(WEB))
@@ -110,6 +111,9 @@ class GuardTest(unittest.TestCase):
         from fastapi.testclient import TestClient
         from backend import app as A
         cls.c = TestClient(A.app, base_url="http://127.0.0.1:8765")
+        ready = mock.patch.object(A.models, "ready", lambda: True)  # whatever is picked on this PC
+        ready.start()
+        cls.addClassCleanup(ready.stop)
 
     def test_changes_need_our_header(self):
         r = self.c.post("/api/files/mkdir", json={"path": "zz-should-not-exist"})

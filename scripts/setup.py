@@ -1,12 +1,11 @@
-"""Second half of the setup (setup.cmd -> scripts/setup.ps1 -> this): keys, models, agents, web page.
+"""Second half of the setup (setup.cmd -> scripts/setup.ps1 -> this): agents, settings, web page.
 
-Safe to run again: keys, model choices and profiles that exist are kept. Keys are typed hidden, tested with
-one tiny request, and written only to Hermes's own .env files.
+It asks for no keys and picks no models: you do that in the app, on the Models page, which stays the only
+screen that works until you have. Safe to run again: keys, choices and profiles that exist are kept.
 """
 from __future__ import annotations
 
 import argparse
-import getpass
 import re
 import secrets
 import shutil
@@ -26,15 +25,6 @@ from backend.config import HERMES_HOME, read_env, registry  # noqa: E402
 
 AGENTS = sorted(p.name for p in deploy.AGENTS_DIR.iterdir() if p.is_dir())
 SPECIALISTS = [a for a in AGENTS if a != deploy.DEFAULT_PROFILE_AGENT]
-KEYS = {  # provider -> (where to get it, what it's for)
-    "gemini": ("https://aistudio.google.com/apikey", "free: weather, searching your notes, backup model"),
-    "nvidia": ("https://build.nvidia.com", "free: Nemotron, the free main model"),
-    "openrouter": ("https://openrouter.ai/keys", "free: the same model from a second company"),
-    "bedrock": ("https://console.aws.amazon.com/bedrock (API keys)", "PAID, per use: the best results"),
-}
-REFUSED = re.compile("The key was refused|Not allowed|Error 400: API key not valid")  # Google answers 400, the others 401 or 403
-GEMINI = "gemini-3.5-flash-lite"
-HAIKU, SONNET, MINIMAX = "aws-claude-haiku-4.5", "aws-claude-sonnet-4.6", "aws-minimax-m2.5"
 
 
 # ---------------------------------------------------------------- small helpers
@@ -52,21 +42,11 @@ def home_of(agent: str) -> Path:
     return HERMES_HOME if agent == deploy.DEFAULT_PROFILE_AGENT else HERMES_HOME / "profiles" / agent
 
 
-def config_of(agent: str) -> dict:
-    return yaml.safe_load((deploy.AGENTS_DIR / agent / "config.yaml").read_text(encoding="utf-8")) or {}
-
-
 def hermes(*args: str) -> str:
     done = deploy.hermes(None, *args)
     if done.returncode != 0:
         sys.exit(f"`hermes {' '.join(args[:3])}` failed:\n{(done.stderr or done.stdout).strip()[-1500:]}")
     return done.stdout
-
-
-def set_everywhere(name: str, value: str) -> None:
-    """Hermes never lets a profile use another profile's key, so each one gets its own copy."""
-    for agent in AGENTS:
-        page.write_env_key(home_of(agent) / ".env", name, value)
 
 
 # ---------------------------------------------------------------- steps
@@ -105,108 +85,15 @@ def profiles_and_plugin() -> None:
         print("  + advanced-delegation (official Hermes plugin: lets Argus use the agents)")
 
 
-def check_key(provider: str, key: str, region: str) -> dict[str, str | None]:
-    """model id -> None if it answered, else the reason."""
-    def ask(m: dict) -> str | None:
-        try:
-            page.ask_chat(m, key, region)
-            return None
-        except Exception as exc:
-            return page._reason(exc)
-    models = [m for m in registry.catalog()["chat"] if m["provider"] == provider]
-    with ThreadPoolExecutor(8) as pool:
-        return dict(zip([m["id"] for m in models], pool.map(ask, models)))
-
-
-def pick_region() -> str:
-    regions = registry.catalog()["regions"]
-    print("  Which AWS region? (your key belongs to one)")
-    for i, r in enumerate(regions, 1):
-        print(f"    {i}. {r['name']}")
-    while True:
-        answer = input("  Number [1]: ").strip() or "1"
-        if answer.isdigit() and 1 <= int(answer) <= len(regions):
-            return regions[int(answer) - 1]["id"]
-
-
-def keys(region: str) -> tuple[set[str], str]:
-    """Ask for the keys that are missing. Returns the models that answered, and the AWS region."""
-    step("Keys for the AI models")
-    print("  You need at least one: Google's (free) or AWS's (paid). Press Enter to skip one.\n"
-          "  Paste with a right-click. The key stays invisible, and is stored only on this PC.")
-    working: set[str] = set()
-    providers = registry.catalog()["providers"]
-    for provider, (where, what) in KEYS.items():
-        name, label = providers[provider]["key"], providers[provider]["label"]
-        key = read_env(HERMES_HOME / ".env").get(name) or ""
-        new = not key
-        while True:
-            if new:
-                print(f"\n  {label} ({what})\n  Get one: {where}")
-                key = getpass.getpass("  Key: ").replace("\x16", "").strip().strip("\"'")
-                if not key:
-                    break
-                if not page.KEY_SHAPE.fullmatch(key):
-                    print("  That doesn't look like a key: paste the whole key, without spaces.")
-                    continue
-                if provider == "bedrock":
-                    region = pick_region()
-            results = check_key(provider, key, region)
-            ok = {m for m, problem in results.items() if problem is None}
-            if new and not ok and any(REFUSED.match(p or "") for p in results.values()):
-                print(f"  {next(iter(results.values()))}\n  Not saved. Try again, or press Enter to skip.")
-                continue
-            working |= ok
-            print(f"  {label}: " + (f"works ({len(ok)} of {len(results)} models answered)" if ok
-                                    else f"saved, but no model answered: {next(iter(results.values()))}"))
-            break
-        if key:
-            set_everywhere(name, key)  # also for a profile that was made after the key
-    return working, region
-
-
-def pick(working: set[str], gemini_for_private: bool) -> dict[str, list[str]] | None:
-    """Models for each agent, or None if nothing answered. {} = the free defaults in agents/*/config.yaml work."""
-    if {HAIKU, SONNET} <= working:  # what Argus was tested with
-        return {a: [SONNET, MINIMAX] if a == deploy.DEFAULT_PROFILE_AGENT else [HAIKU, MINIMAX] for a in AGENTS}
-    out = {}
-    for agent in AGENTS:
-        normal = registry.selected(config_of(agent))
-        if working & set(normal[:2]):
-            continue  # its own model or first backup answers
-        private = agent in page.READS_YOUR_FILES
-        if GEMINI in working and (gemini_for_private or not private):
-            out[agent] = [GEMINI, *[m for m in normal if m != GEMINI][:registry.MAX_MODELS - 1]]
-    return out if working else None
-
-
-def choose_models(working: set[str], region: str) -> None:
-    step("Models")
-    if registry.choices()["agents"]:
-        print("  Kept the models you picked before.")
-        return
-    ask = GEMINI in working and pick(working, True) != pick(working, False)
-    private = False
-    if ask:
-        print("  The free Nemotron models aren't answering, so only Google's free model is left. Google may use what it\n"
-              "  reads on the free tier to improve its products. These agents would send it your own text:\n"
-              f"  {', '.join(sorted(page.READS_YOUR_FILES))}.")
-        private = yes("  Use Google's free model for them too? (No = they won't work until another model does)", False)
-    chosen = pick(working, private)
-    if chosen is None:
-        print("  No model answered yet. Setup goes on, but Argus can't talk until one does:\n"
-              "  run setup.cmd again with a key, or connect AWS on the Models page.")
-        return
-    embedding = "aws-cohere-embed-v4" if {HAIKU, SONNET} <= working and GEMINI not in working else None
-    registry.save_choices({"region": region, "agents": chosen, "embedding": embedding})
-    if HAIKU in {m for ids in chosen.values() for m in ids}:
-        print("  Claude on AWS: Sonnet 4.6 for Argus, Haiku 4.5 for the agents. One request costs roughly $0.05-0.10.")
-    elif chosen:
-        print(f"  Google's free model (about 500 requests a day) for: {', '.join(chosen)}.\n"
-              "  It is weaker at multi-step tasks than the others.")
-    else:
-        print("  The free defaults.")
-    print("  You can change this any time on the Models page.")
+def share_keys() -> None:
+    """Hermes never lets a profile use another profile's key, so each one gets its own copy. The Models page does
+    that for a new key; this is for a profile that was made after the key."""
+    have = read_env(HERMES_HOME / ".env")
+    for name in (p["key"] for p in registry.catalog()["providers"].values()):
+        for agent in SPECIALISTS:
+            env = home_of(agent) / ".env"
+            if have.get(name) and not read_env(env).get(name):
+                page.write_env_key(env, name, have[name])
 
 
 def api_server() -> None:
@@ -262,12 +149,12 @@ def main() -> None:
     args = parser.parse_args()
     existing_hermes(args.fresh)
     profiles_and_plugin()
-    working, region = keys(registry.choices()["region"])
-    choose_models(working, region)
+    share_keys()
     api_server()
     deploy_all()
     build_page()
     print("\nDone. Double-click start.cmd to open Argus.\n"
+          "It starts on the Models page: connect at least one company there and pick a model for each agent.\n"
           "Google Drive, Calendar and Gmail are optional: connect them on the Connections page.")
 
 

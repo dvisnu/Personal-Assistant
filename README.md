@@ -21,12 +21,14 @@ sign-in stay there. What you ask, and the text an agent reads to answer, goes to
    |---|---|---|
    | [Google AI Studio](https://aistudio.google.com/apikey) | free | 15 requests a minute and about 500 a day; one question takes 4 to 10, so ask one thing at a time. Weaker at tasks with many steps. Google may use what it reads to improve its products |
    | [NVIDIA](https://build.nvidia.com) and [OpenRouter](https://openrouter.ai/keys) | free | Nemotron 3 Ultra. It has been down on both since 2026-12-24 |
-   | [AWS Bedrock](https://console.aws.amazon.com/bedrock) (API keys) | paid, per use | Best results. Measured: about $0.05-0.10 per request with the models setup picks |
+   | [AWS Bedrock](https://console.aws.amazon.com/bedrock/home#/api-keys) | paid, per use | Best results. Measured: about $0.05-0.10 per request with Claude Sonnet 4.6 for Argus and Haiku 4.5 for the agents |
 
-3. **Double-click `setup.cmd`.** It installs Hermes Agent if you don't have it, asks for your keys, tests them, and sets up all
-   the agents. Without Hermes, allow about half an hour; with it, about 10 minutes. If it stops, run it again: it goes on where it left off. If Windows warns about an
-   unknown publisher, that's because the script isn't signed; you can read it first (`scripts/setup.ps1`, `scripts/setup.py`).
+3. **Double-click `setup.cmd`.** It installs Hermes Agent if you don't have it, and sets up all the agents. It asks for no keys.
+   Without Hermes, allow about half an hour; with it, about 10 minutes. If it stops, run it again: it goes on where it left off. If
+   Windows warns about an unknown publisher, that's because the script isn't signed; you can read it first (`scripts/setup.ps1`, `scripts/setup.py`).
 4. **Double-click `start.cmd`.** Argus opens in your browser. Keep the window open while you use it.
+5. **Set up the Models page.** Argus opens there, and the other screens stay closed until it's done: connect a company with your key,
+   pick a model for each agent (or one for all), and pick a model for search by meaning or turn it off. Then press Save.
 
 **Optional:** Google Drive, Calendar and Gmail, on the Connections page. The page walks you through a one-time registration with
 your own Google account.

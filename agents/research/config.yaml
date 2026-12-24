@@ -2,25 +2,7 @@
 # Created with: hermes profile create research --description "Searches the web and returns short, cited research briefs."
 # Applied by: python scripts/deploy.py research
 
-# Nemotron: research must USE tools (search, then read pages) before answering.
-# Tested (Lesson 5.1): Gemini Lite skipped web_extract and labelled sources "(read)"
-# anyway; Nemotron read primary sources and labelled honestly. 6 calls vs 2, but
-# NVIDIA has no daily cap.
-model:
-  provider: nvidia
-  default: nvidia/nemotron-3-ultra-550b-a55b
-  base_url: https://integrate.api.nvidia.com/v1
-
-fallback_providers:
-  # 1. Same model, different provider and quota
-  - provider: openrouter
-    model: nvidia/nemotron-3-ultra-550b-a55b:free
-    base_url: https://openrouter.ai/api/v1
-    api_mode: chat_completions
-  # 2. Last resort (may skip reading pages: check its "(read)" labels)
-  - provider: gemini
-    model: gemini-3.5-flash-lite
-    base_url: https://generativelanguage.googleapis.com/v1beta
+# No model here on purpose: you pick it on the Models page (models/choices.json).
 
 # Least privilege: web search + extract only. No terminal, files, memory or skills:
 # it can't change anything even if a web page tries to trick it, and every request

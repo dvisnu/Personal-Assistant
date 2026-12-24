@@ -116,4 +116,6 @@ def skills() -> list[dict]:
 
 def main_model() -> str:
     cfg = _config("orchestrator").get("model") or {}
+    if not cfg.get("default"):
+        return "No model picked yet"
     return f"{_model_name(cfg.get('default', '?')).lower().replace(' ', '-')} · {PROVIDERS.get(cfg.get('provider'), cfg.get('provider'))}"

@@ -1,7 +1,7 @@
 # One-time setup on Windows. Run it through setup.cmd. Plain ASCII: Windows PowerShell 5.1 reads this file.
 #   1. installs Hermes Agent with its official installer, if it is missing (asks first)
 #   2. makes our own Python environment (.venv)
-#   3. hands over to scripts/setup.py: keys, models, agents, web page
+#   3. hands over to scripts/setup.py: agents, settings, web page
 # Hermes brings its own Python and Node.js, so nothing else has to be installed first.
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot

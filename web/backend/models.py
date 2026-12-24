@@ -1,9 +1,11 @@
-"""The Models page: pick a model per agent, pick the embedding model, connect AWS, test models.
+"""The Models page: connect providers, pick a model per agent, pick or switch off search by meaning, test models.
 
 What you pick is applied to Hermes with its own `hermes config set` and remembered in
 models/choices.json, which scripts/deploy.py reads too (so a deploy doesn't undo it).
 
-The AWS key is written ONLY to Hermes's .env files, where the other keys already are: one per agent,
+Nothing is chosen by default. ready() is the gate for the rest of the app (web/backend/app.py).
+
+Keys are written ONLY to Hermes's .env files: one per agent,
 because Hermes never lets a profile borrow another profile's key. It is never logged, never sent back
 to the page, and never passed on a command line (other programs can read those).
 """
@@ -27,14 +29,15 @@ import yaml
 
 from .agents import AGENTS
 from .costs import Costs
-from .config import AGENTS_DIR, HERMES_HOME, cohere, gemini, read_env, registry
+from .config import HERMES_HOME, cohere, gemini, read_env, registry
 
-AWS_KEY = "AWS_BEARER_TOKEN_BEDROCK"
 KEY_SHAPE = re.compile(r"[A-Za-z0-9+/=_.:\-]{20,8192}")
 READS_YOUR_FILES = {"knowledge", "files", "drive", "calendar", "email"}
 FOLDERS = {aid: folder for folder, (aid, *_rest) in AGENTS.items()}
 KB_SETTINGS = ".".join(registry.KB)
 TEST_TIMEOUT = 30
+# The key is wrong, or nobody could check it (no internet). Google answers 400 to a wrong key, the others 401 or 403.
+REFUSED = re.compile(r"The key was refused|Not allowed with this key|Error 400: API key not valid|Couldn't reach it")
 
 
 class ModelsError(RuntimeError):
@@ -153,6 +156,7 @@ class Models:
         self.home, self.choices_path, self.hermes, self.on_embedding = home, choices_path, hermes, on_embedding
         self.costs = Costs(home)
         self.checks: dict[str, dict] = {}  # model id -> last test result
+        self.files: dict[Path, tuple] = {}  # config.yaml -> (its version, what it says)
         self.lock = threading.Lock()       # one change at a time
 
     # ---- reading
@@ -161,13 +165,20 @@ class Models:
         return self.home if folder == "orchestrator" else self.home / "profiles" / folder
 
     def _live(self, folder: str) -> dict:
-        """What Hermes really uses for this agent; the repo's version if it isn't deployed yet."""
-        for path in (self._profile(folder) / "config.yaml", AGENTS_DIR / folder / "config.yaml"):
-            try:
-                return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-            except (FileNotFoundError, yaml.YAMLError):
-                continue
-        return {}
+        """What Hermes really uses for this agent ({} if it isn't set up yet). Don't change what you get.
+        Read again only when the file changed: ready() asks for all of them on every request."""
+        path = self._profile(folder) / "config.yaml"
+        known = self.files.get(path)
+        try:
+            info = path.stat()
+            version = (info.st_mtime_ns, info.st_size)
+            if not known or known[0] != version:
+                known = self.files[path] = (version, yaml.safe_load(path.read_text(encoding="utf-8")) or {})
+        except FileNotFoundError:
+            return {}
+        except (yaml.YAMLError, PermissionError):
+            pass  # being written right now: what it said a moment ago is still true
+        return known[1] if known else {}
 
     def _key(self, provider: str, folder: str = "orchestrator") -> Optional[str]:
         name = registry.catalog()["providers"][provider]["key"]
@@ -176,8 +187,34 @@ class Models:
     def _region(self) -> str:
         return registry.choices(self.choices_path)["region"]
 
+    def _chosen(self, folder: str, saved: dict) -> list[str]:
+        """The models you picked for this agent, as Hermes really has them. [] = none picked yet."""
+        live = self._live(folder)
+        main = live.get("model")
+        main = main if isinstance(main, dict) else {}
+        picked = saved["agents"].get(folder) and registry.identify(main.get("provider"), main.get("default"))
+        return registry.selected(live) if picked else []
+
+    def _embedding(self, saved: dict) -> Optional[str]:
+        """The embedding model you picked, "off", or None = not decided yet."""
+        if saved["embedding"] in (None, registry.OFF):
+            return saved["embedding"]
+        return registry.current_embedding(self._live("knowledge"))
+
+    def ready(self) -> bool:
+        """Every agent has a model with a key, and search by meaning is picked or off."""
+        saved = registry.choices(self.choices_path)
+        for folder in AGENTS:
+            ids = self._chosen(folder, saved)
+            if not ids or not self._key(registry.find("chat", ids[0])["provider"], folder):
+                return False
+        embedding = self._embedding(saved)
+        return embedding == registry.OFF or bool(
+            embedding and self._key(registry.find("embeddings", embedding)["provider"], "knowledge"))
+
     def state(self) -> dict:
         cat = registry.catalog()
+        saved = registry.choices(self.choices_path)
         ready = {p: self._key(p) is not None for p in cat["providers"]}
         region = self._region()
 
@@ -192,15 +229,12 @@ class Models:
 
         agents = []
         for folder, (aid, name, _sub, _job) in AGENTS.items():
-            live = self._live(folder)
-            main = live.get("model") or {}
-            known = registry.identify(main.get("provider"), main.get("default"))
-            agents.append({"id": aid, "name": name, "models": registry.selected(live) if known else [],
-                           "custom": None if known else str(main.get("default") or "nothing set"),
-                           "readsYourFiles": aid in READS_YOUR_FILES})
+            agents.append({"id": aid, "name": name, "models": self._chosen(folder, saved), "readsYourFiles": aid in READS_YOUR_FILES})
         return {"agents": agents, "chat": [card(m) for m in cat["chat"]], "embeddings": [card(m) for m in cat["embeddings"]],
-                "embedding": registry.current_embedding(self._live("knowledge")), "maxModels": registry.MAX_MODELS,
-                "aws": {"connected": ready["bedrock"], "region": region, "regions": cat["regions"]}}
+                "embedding": self._embedding(saved), "maxModels": registry.MAX_MODELS, "ready": self.ready(),
+                "providers": [{"id": i, "label": p["label"], "about": p["about"], "keyPage": p["key_page"], "connected": ready[i]}
+                              for i, p in cat["providers"].items()],
+                "region": region, "regions": cat["regions"]}
 
     # ---- choosing
 
@@ -208,6 +242,7 @@ class Models:
         """Backups first, the main model last and in ONE step, so an agent is never half-switched."""
         live = self._live(folder)
         old = live.get("model") or {}
+        old = old if isinstance(old, dict) else {}  # Hermes also allows just a name
         gone = {"provider", "default", "model", "base_url", "api_base", "api_key", "api_mode", "context_length", "max_tokens"}
         model = {**{k: v for k, v in old.items() if k not in gone}, **settings["model"]}
         before = live.get("fallback_providers") or []
@@ -227,13 +262,16 @@ class Models:
         node = self._live("knowledge")
         for part in registry.KB:
             node = (node or {}).get(part) or {}
+        if embedding_id == registry.OFF and not node.get("embedding_model"):
+            return  # never had one
         kept = {k: v for k, v in node.items() if not k.startswith("embedding_")}
         wanted = {**kept, **registry.embedding_settings(embedding_id, region)}
         if wanted != node:
             self.hermes("knowledge", "config", "set", "--force", KB_SETTINGS, json.dumps(wanted))
 
     def save(self, agents: dict[str, list[str]], embedding: Optional[str] = None) -> dict:
-        """Returns the new state plus `errors` (agent id -> why it kept its old model)."""
+        """Returns the new state plus `errors` (agent id -> why it kept its old model).
+        embedding: a model's id, "off", or None = leave it as it is."""
         with self.lock:
             saved = registry.choices(self.choices_path)
             region = saved["region"]
@@ -246,7 +284,7 @@ class Models:
                     m = registry.find("chat", i)
                     if not self._key(m["provider"], FOLDERS[aid]):
                         raise ValueError(f"{m['name']} needs a key for {registry.catalog()['providers'][m['provider']]['label']} first")
-            if embedding:
+            if embedding and embedding != registry.OFF:
                 m = registry.find("embeddings", embedding)
                 key = self._key(m["provider"], "knowledge")
                 if not key:
@@ -315,53 +353,68 @@ class Models:
         self._test_all(None, None, self._region())
         return self.state()
 
-    # ---- the AWS key
+    # ---- keys
 
-    def connect_aws(self, key: str, region: str) -> dict:
+    def connect(self, provider: str, key: str, region: Optional[str] = None) -> dict:
         """Check the key with real (tiny) requests, then store it for every agent."""
-        key = re.sub(rf"^\s*(export\s+|set\s+)?{AWS_KEY}\s*=", "", key).strip().strip("\"'").strip()
-        if region not in {r["id"] for r in registry.catalog()["regions"]}:
+        cat = registry.catalog()
+        if provider not in cat["providers"]:
+            raise ValueError(f"unknown provider: {provider}")
+        name, label, aws = cat["providers"][provider]["key"], cat["providers"][provider]["label"], provider == "bedrock"
+        region = region or self._region()
+        if aws and region not in {r["id"] for r in cat["regions"]}:
             raise ValueError("pick a region from the list")
-        stored = self._key("bedrock")
-        key = key or stored or ""  # empty = keep the key, only change the region
+        key = re.sub(rf"^\s*(export\s+|set\s+)?{name}\s*=", "", key).strip().strip("\"'").strip()
+        key = key or self._key(provider) or ""  # empty = check the key you have (AWS: in another region)
         if not KEY_SHAPE.fullmatch(key):
-            raise ValueError("that doesn't look like a Bedrock API key: paste the whole key, without spaces")
+            raise ValueError(f"that doesn't look like a key for {label}: paste the whole key, without spaces")
         with self.lock:
-            before = {k: v for k, v in self.checks.items()}
-            results = self._test_all("bedrock", key, region)
+            before = dict(self.checks)
+            results = self._test_all(provider, key, region)
             if all(results.values()):
-                self.checks = before  # those results were about a key we didn't keep
-                first = next(iter(results.values()))
-                raise ModelsError(f"No model answered with this key in {region}, so it wasn't saved. {_reason_text(first)}")
+                why = [_reason_text(e) for e in results.values()]
+                refused = next((w for w in why if REFUSED.match(w)), None)
+                # A free provider's one model is sometimes down: that says nothing against the key.
+                # On AWS a wrong region looks the same as a model that's down, so there one has to answer.
+                if refused or aws:
+                    self.checks = before  # those results were about a key we didn't keep
+                    where = f"No model answered with this key in {region}, so it wasn't saved." if aws else "The key wasn't saved."
+                    raise ModelsError(f"{where} {refused or why[0]}")
             for folder in AGENTS:
                 if self._profile(folder).is_dir():
-                    write_env_key(self._profile(folder) / ".env", AWS_KEY, key)
+                    write_env_key(self._profile(folder) / ".env", name, key)
             saved = registry.choices(self.choices_path)
-            moved = saved["region"] != region
-            saved["region"] = region
-            registry.save_choices(saved, self.choices_path)
+            moved = aws and saved["region"] != region
+            if moved:
+                saved["region"] = region
+                registry.save_choices(saved, self.choices_path)
         self.on_embedding()  # the search page may be holding the old key
         if moved:  # agents already on AWS must follow to the new region
-            aws = {m["id"] for m in registry.catalog()["chat"] if m["provider"] == "bedrock"}
+            mine = self._models_of("bedrock")
             now = self.state()
-            using = {a["id"]: a["models"] for a in now["agents"] if aws & set(a["models"])}
-            emb = now["embedding"] if now["embedding"] and registry.find("embeddings", now["embedding"])["provider"] == "bedrock" else None
+            using = {a["id"]: a["models"] for a in now["agents"] if mine & set(a["models"])}
+            emb = now["embedding"] if now["embedding"] in mine else None
             if using or emb:
                 return self.save(using, emb)
         return {**self.state(), "errors": {}}
 
-    def disconnect_aws(self) -> dict:
-        now = self.state()
-        aws = {m["id"] for kind in ("chat", "embeddings") for m in registry.catalog()[kind] if m["provider"] == "bedrock"}
-        using = [a["name"] for a in now["agents"] if aws & set(a["models"])] + (["embeddings"] if now["embedding"] in aws else [])
-        if using:
-            raise ValueError(f"still used by {', '.join(using)}: pick other models there first")
+    def _models_of(self, provider: str) -> set[str]:
+        return {m["id"] for kind in ("chat", "embeddings") for m in registry.catalog()[kind] if m["provider"] == provider}
+
+    def disconnect(self, provider: str) -> dict:
+        if provider not in registry.catalog()["providers"]:
+            raise ValueError(f"unknown provider: {provider}")
+        name, mine = registry.catalog()["providers"][provider]["key"], self._models_of(provider)
         with self.lock:
+            now = self.state()
+            using = [a["name"] for a in now["agents"] if mine & set(a["models"])] + (["search by meaning"] if now["embedding"] in mine else [])
+            if using:
+                raise ValueError(f"still used by {', '.join(using)}: pick something else there first")
             for folder in AGENTS:
                 path = self._profile(folder) / ".env"
-                if path.exists() and AWS_KEY in read_env(path):
-                    write_env_key(path, AWS_KEY, None)
-            for i in aws:
+                if name in read_env(path):
+                    write_env_key(path, name, None)
+            for i in mine:
                 self.checks.pop(i, None)
         return self.state()
 
