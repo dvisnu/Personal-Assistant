@@ -35,6 +35,7 @@ def _load_package(name: str, folder: Path) -> None:
 _load_package("file_ops", PLUGINS / "file-ops")
 _load_package("knowledge_base", PLUGINS / "knowledge-base")
 _load_package("drive_plugin", PLUGINS / "drive")
+_load_package("aws_costs", PLUGINS / "aws-costs")
 _load_package("argus_models", REPO / "models")
 fs = importlib.import_module("file_ops.fs")
 docx = importlib.import_module("file_ops.docx")
@@ -43,6 +44,7 @@ gemini = importlib.import_module("knowledge_base.gemini")
 cohere = importlib.import_module("knowledge_base.cohere")
 gws = importlib.import_module("drive_plugin.gws")
 layout = importlib.import_module("drive_plugin.layout")
+ledger = importlib.import_module("aws_costs.ledger")  # every AWS call, for the costs on the Models page
 registry = importlib.import_module("argus_models.registry")  # which model each agent uses
 
 

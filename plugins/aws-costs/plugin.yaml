@@ -1,0 +1,11 @@
+name: aws-costs
+label: AWS Costs
+kind: standalone
+version: 0.1.0
+author: Visnu
+description: >
+  Writes down the tokens AWS Bedrock counted for every call, in one file that outlives chats
+  (Hermes deletes a chat's usage together with the chat). Only numbers and model names, never
+  text. The web UI's Models page turns them into money. Enabled in every profile.
+requires_hermes: ">=0.23.0"
+provides_hooks: [post_api_request, post_auxiliary_call]

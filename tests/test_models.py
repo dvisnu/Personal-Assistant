@@ -281,7 +281,9 @@ class Cohere(unittest.TestCase):
         def urlopen(request, timeout):
             seen.append(request)
             n = len(json.loads(request.data)["texts"])
-            return io.BytesIO(json.dumps(reply(n)).encode())
+            answer = io.BytesIO(json.dumps(reply(n)).encode())
+            answer.headers = {"X-Amzn-Bedrock-Input-Token-Count": str(n * 3)}
+            return answer
         with mock.patch.object(cohere.urllib.request, "urlopen", urlopen):
             return fn(cohere.CohereEmbedder(KEY, dims=256)), seen
 
@@ -295,6 +297,15 @@ class Cohere(unittest.TestCase):
         out, seen = self.ask(lambda n: {"embeddings": {"float": [[0.0] * 256] * n}}, lambda c: c.embed_documents([("t", "x")] * 100))
         self.assertEqual((len(out), [len(json.loads(r.data)["texts"]) for r in seen]), (100, [96, 4]))
         self.assertEqual(json.loads(seen[0].data)["input_type"], "search_document")
+
+    def test_reports_the_tokens_aws_counted(self):
+        counted = []
+
+        def run(c):
+            c.on_usage = counted.append
+            c.embed_documents([("t", "x")] * 100)
+        self.ask(lambda n: {"embeddings": [[0.0] * 256] * n}, run)
+        self.assertEqual(counted, [288, 12])
 
     def test_wrong_size_is_an_error(self):
         with self.assertRaisesRegex(RuntimeError, "unexpected embeddings"):

@@ -4,8 +4,11 @@
 # AWS facts checked 2026-12-24:
 #   IDs, context: docs.aws.amazon.com/bedrock/latest/userguide/model-card-*.html
 #   prices: AWS price list for us-west-2, USD per 1M tokens (in = what the model reads, out = what it writes).
-#   Prices differ a little per region. Claude and Cohere have no plain ID there: "global." lets AWS
-#   answer from any of its regions, and is about 10% cheaper than keeping it in one area.
+#   regions = where AWS charges something else (Ohio costs the same as Oregon). The Models page shows, and counts
+#   the costs with, the price of YOUR region. Changing a price here only affects calls made after the change.
+#   cache_read / cache_write = text AWS kept from the previous request (5 minutes). Only Claude has it here.
+#   Claude and Cohere have no plain ID there: "global." lets AWS answer from any of its regions, costs the
+#   same everywhere, and is about 10% cheaper than keeping it in one area.
 
 providers:
   nvidia:
@@ -34,14 +37,14 @@ chat:
   - {id: nemotron-3-ultra, name: Nemotron 3 Ultra, provider: nvidia, model: nvidia/nemotron-3-ultra-550b-a55b, context: 1000000}
   - {id: nemotron-3-ultra-openrouter, name: Nemotron 3 Ultra, provider: openrouter, model: "nvidia/nemotron-3-ultra-550b-a55b:free", context: 1000000}
   - {id: gemini-3.5-flash-lite, name: Gemini 3.5 Flash Lite, provider: gemini, model: gemini-3.5-flash-lite, context: 1000000}
-  - {id: aws-qwen3-235b, name: Qwen3 235B A22B 2507, provider: bedrock, model: "qwen.qwen3-235b-a22b-2507-v1:0", context: 256000, price: {in: 0.22, out: 0.88}}
-  - {id: aws-gpt-oss-120b, name: gpt-oss-120b, provider: bedrock, model: "openai.gpt-oss-120b-1:0", context: 128000, price: {in: 0.15, out: 0.60}}
-  - {id: aws-mistral-large-3, name: Mistral Large 3, provider: bedrock, model: mistral.mistral-large-3-675b-instruct, context: 256000, price: {in: 0.50, out: 1.50}}
-  - {id: aws-minimax-m2.5, name: MiniMax M2.5, provider: bedrock, model: minimax.minimax-m2.5, context: 196000, price: {in: 0.30, out: 1.20}}
-  - {id: aws-deepseek-v3.2, name: DeepSeek V3.2, provider: bedrock, model: deepseek.v3.2, context: 164000, price: {in: 0.62, out: 1.85}}
-  - {id: aws-claude-haiku-4.5, name: Claude Haiku 4.5, provider: bedrock, model: "global.anthropic.claude-haiku-4-5-20251001-v1:0", context: 200000, price: {in: 1, out: 5}}
-  - {id: aws-claude-sonnet-4.6, name: Claude Sonnet 4.6, provider: bedrock, model: global.anthropic.claude-sonnet-4-6, context: 1000000, price: {in: 3, out: 15}}
-  - {id: aws-claude-opus-4.6, name: Claude Opus 4.6, provider: bedrock, model: global.anthropic.claude-opus-4-6-v1, context: 1000000, price: {in: 5, out: 25}}
+  - {id: aws-qwen3-235b, name: Qwen3 235B A22B 2507, provider: bedrock, model: "qwen.qwen3-235b-a22b-2507-v1:0", context: 256000, price: {in: 0.22, out: 0.88, regions: {ap-south-1: {in: 0.26, out: 1.04}, ap-southeast-2: {in: 0.2266, out: 0.9064}, ap-northeast-1: {in: 0.27, out: 1.06}}}}
+  - {id: aws-gpt-oss-120b, name: gpt-oss-120b, provider: bedrock, model: "openai.gpt-oss-120b-1:0", context: 128000, price: {in: 0.15, out: 0.60, regions: {ap-south-1: {in: 0.18, out: 0.71}, ap-southeast-2: {in: 0.1545, out: 0.618}, ap-northeast-1: {in: 0.18, out: 0.73}}}}
+  - {id: aws-mistral-large-3, name: Mistral Large 3, provider: bedrock, model: mistral.mistral-large-3-675b-instruct, context: 256000, price: {in: 0.50, out: 1.50, regions: {ap-south-1: {in: 0.59, out: 1.76}, ap-southeast-2: {in: 0.515, out: 1.545}, ap-northeast-1: {in: 0.61, out: 1.82}}}}
+  - {id: aws-minimax-m2.5, name: MiniMax M2.5, provider: bedrock, model: minimax.minimax-m2.5, context: 196000, price: {in: 0.30, out: 1.20, regions: {ap-south-1: {in: 0.36, out: 1.44}, ap-southeast-2: {in: 0.31, out: 1.24}, ap-northeast-1: {in: 0.36, out: 1.44}}}}
+  - {id: aws-deepseek-v3.2, name: DeepSeek V3.2, provider: bedrock, model: deepseek.v3.2, context: 164000, price: {in: 0.62, out: 1.85, regions: {ap-south-1: {in: 0.74, out: 2.22}, ap-southeast-2: {in: 0.64, out: 1.91}, ap-northeast-1: {in: 0.74, out: 2.22}}}}
+  - {id: aws-claude-haiku-4.5, name: Claude Haiku 4.5, provider: bedrock, model: "global.anthropic.claude-haiku-4-5-20251001-v1:0", context: 200000, price: {in: 1, out: 5, cache_read: 0.10, cache_write: 1.25}}
+  - {id: aws-claude-sonnet-4.6, name: Claude Sonnet 4.6, provider: bedrock, model: global.anthropic.claude-sonnet-4-6, context: 1000000, price: {in: 3, out: 15, cache_read: 0.30, cache_write: 3.75}}
+  - {id: aws-claude-opus-4.6, name: Claude Opus 4.6, provider: bedrock, model: global.anthropic.claude-opus-4-6-v1, context: 1000000, price: {in: 5, out: 25, cache_read: 0.50, cache_write: 6.25}}
 
 # floor/spread: how close in meaning a passage must be before the Knowledge page shows it. Both
 # were measured on the sample files (tests/kb_eval.py questions). Cohere, 2026-12-24: right passage 0.27-0.61,

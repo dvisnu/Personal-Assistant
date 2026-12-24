@@ -47,6 +47,19 @@ def find(kind: str, model_id: str) -> dict:
     raise ValueError(f"unknown model: {model_id}")
 
 
+def aws_models() -> dict[str, dict]:
+    """AWS's own model id -> our catalogue entry, chat and embeddings together."""
+    cat = catalog()
+    return {m["model"]: m for m in cat["chat"] + cat["embeddings"] if m["provider"] == "bedrock"}
+
+
+def rates(model: dict, region: str) -> dict:
+    """USD per 1M tokens in this region: in, out and, where the model has it, cache_read and cache_write."""
+    price = dict(model.get("price") or {})
+    here = price.pop("regions", {}).get(region, {})
+    return {**price, **here}
+
+
 def route(model: dict, region: str) -> dict:
     """How Hermes reaches a chat model: provider, model id, address."""
     p = catalog()["providers"][model["provider"]]

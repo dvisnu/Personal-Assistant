@@ -249,6 +249,11 @@ async def get_models():
     return await run(models.state)
 
 
+@app.get("/api/models/costs")
+async def get_costs():
+    return await run(models.costs.state)
+
+
 @app.post("/api/models")
 async def save_models(body: ChoicesBody):
     return await run(models.save, body.agents, body.embedding)

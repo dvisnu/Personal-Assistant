@@ -26,6 +26,7 @@ from typing import Callable, Optional
 import yaml
 
 from .agents import AGENTS
+from .costs import Costs
 from .config import AGENTS_DIR, HERMES_HOME, cohere, gemini, read_env, registry
 
 AWS_KEY = "AWS_BEARER_TOKEN_BEDROCK"
@@ -72,14 +73,19 @@ def _reason(exc: Exception) -> str:
     return str(exc)[:260] or type(exc).__name__
 
 
-def ask_chat(model: dict, key: str, region: str) -> None:
-    """Send "Say hi" and allow a few words back. Raises if the model doesn't answer."""
+def ask_chat(model: dict, key: str, region: str) -> Optional[dict]:
+    """Send "Say hi" and allow a few words back. Raises if the model doesn't answer.
+    Returns the tokens AWS counted (None for the free providers)."""
     r = registry.route(model, region)
     if model["provider"] == "bedrock":
         data = _post(f"{r['base_url']}/model/{urllib.parse.quote(r['model'], safe='')}/converse",
                      {"Authorization": f"Bearer {key}"},
                      {"messages": [{"role": "user", "content": [{"text": "Say hi"}]}], "inferenceConfig": {"maxTokens": 16}})
-        ok = "output" in data
+        used = data.get("usage") or {}
+        if "output" in data:
+            return {"input_tokens": used.get("inputTokens"), "output_tokens": used.get("outputTokens"),
+                    "cache_read_tokens": used.get("cacheReadInputTokens"), "cache_write_tokens": used.get("cacheWriteInputTokens")} if used else None
+        ok = False
     elif model["provider"] == "gemini":
         data = _post(f"{r['base_url']}/models/{r['model']}:generateContent", {"x-goog-api-key": key},
                      {"contents": [{"parts": [{"text": "Say hi"}]}], "generationConfig": {"maxOutputTokens": 16}})
@@ -90,6 +96,7 @@ def ask_chat(model: dict, key: str, region: str) -> None:
         ok = bool(data.get("choices"))
     if not ok:
         raise RuntimeError("It answered, but not with a message")
+    return None
 
 
 def make_embedder(model: dict, key: str, region: str):
@@ -98,8 +105,12 @@ def make_embedder(model: dict, key: str, region: str):
     return gemini.GeminiEmbedder(key, model=model["model"], dims=model["dims"])
 
 
-def ask_embedding(model: dict, key: str, region: str) -> None:
-    make_embedder(model, key, region).embed_query("hello")
+def ask_embedding(model: dict, key: str, region: str) -> Optional[dict]:
+    counted: list[Optional[int]] = []
+    embedder = make_embedder(model, key, region)
+    embedder.on_usage = counted.append  # only Cohere reports it
+    embedder.embed_query("hello")
+    return {"input_tokens": counted[0]} if counted and counted[0] is not None else None
 
 
 # ---------------------------------------------------------------- Hermes
@@ -140,6 +151,7 @@ class Models:
     def __init__(self, home: Path = HERMES_HOME, choices_path: Path = registry.CHOICES,
                  hermes: Callable[..., None] = run_hermes, on_embedding: Callable[[], None] = lambda: None):
         self.home, self.choices_path, self.hermes, self.on_embedding = home, choices_path, hermes, on_embedding
+        self.costs = Costs(home)
         self.checks: dict[str, dict] = {}  # model id -> last test result
         self.lock = threading.Lock()       # one change at a time
 
@@ -167,11 +179,15 @@ class Models:
     def state(self) -> dict:
         cat = registry.catalog()
         ready = {p: self._key(p) is not None for p in cat["providers"]}
+        region = self._region()
+
+        def prices(m: dict) -> Optional[dict]:
+            return {k: v for k, v in registry.rates(m, region).items() if k in ("in", "out")} or None
 
         def card(m: dict) -> dict:
             p = cat["providers"][m["provider"]]
             return {"id": m["id"], "name": m["name"], "provider": m["provider"], "providerLabel": p["label"], "short": p.get("short") or p["label"],
-                    "privacy": p.get("privacy"), "context": m.get("context"), "price": m.get("price"),
+                    "privacy": p.get("privacy"), "context": m.get("context"), "price": prices(m),
                     "ready": ready[m["provider"]], "check": self.checks.get(m["id"])}
 
         agents = []
@@ -184,7 +200,7 @@ class Models:
                            "readsYourFiles": aid in READS_YOUR_FILES})
         return {"agents": agents, "chat": [card(m) for m in cat["chat"]], "embeddings": [card(m) for m in cat["embeddings"]],
                 "embedding": registry.current_embedding(self._live("knowledge")), "maxModels": registry.MAX_MODELS,
-                "aws": {"connected": ready["bedrock"], "region": self._region(), "regions": cat["regions"]}}
+                "aws": {"connected": ready["bedrock"], "region": region, "regions": cat["regions"]}}
 
     # ---- choosing
 
@@ -236,7 +252,7 @@ class Models:
                 if not key:
                     raise ValueError(f"{m['name']} needs a key for {registry.catalog()['providers'][m['provider']]['label']} first")
                 try:
-                    ask_embedding(m, key, region)
+                    self._ask("embeddings", m, key, region)
                 except Exception as exc:
                     self._note(embedding, exc)
                     raise ModelsError(f"{m['name']} isn't working, so nothing was changed. {_reason_text(exc)}") from None
@@ -270,9 +286,14 @@ class Models:
         self.checks[model_id] = {"ok": exc is None, "detail": None if exc is None else _reason_text(exc),
                                  "at": datetime.now().isoformat(timespec="seconds")}
 
+    def _ask(self, kind: str, model: dict, key: str, region: str) -> None:
+        used = (ask_chat if kind == "chat" else ask_embedding)(model, key, region)
+        if model["provider"] == "bedrock":  # a test costs money too, however little
+            self.costs.record(model["model"], region, "test", used)
+
     def _test_one(self, kind: str, model: dict, key: str, region: str) -> Optional[Exception]:
         try:
-            (ask_chat if kind == "chat" else ask_embedding)(model, key, region)
+            self._ask(kind, model, key, region)
             exc = None
         except Exception as e:
             exc = e

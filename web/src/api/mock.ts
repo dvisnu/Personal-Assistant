@@ -679,6 +679,7 @@ export const mockApi: Api = {
   },
   models: {
     state: () => delay(structuredClone(demoModels)),
+    costs: () => delay({ total: 0, calls: 0, unpriced: 0, since: null, models: [] }), // the demo never calls AWS
     async save(agents, embedding) {
       await sleep(900);
       for (const a of demoModels.agents) if (agents[a.id]) a.models = agents[a.id];

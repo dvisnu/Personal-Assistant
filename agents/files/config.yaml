@@ -29,7 +29,7 @@ tools:
 # file-ops: the tools + the approval gate (delete/overwrite ask the user; Lesson 9).
 # specialist-guard: when Argus delegates here, blocks every inherited tool not in file_ops.
 plugins:
-  enabled: [specialist-guard, file-ops]
+  enabled: [specialist-guard, file-ops, aws-costs]
   disabled: [hermes-mobile-app-connector]
   # The ONE folder the file tools can touch. No value = tools refuse (fail closed).
   entries:

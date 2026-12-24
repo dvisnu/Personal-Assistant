@@ -1,6 +1,6 @@
 import type {
   AgentInfo, BudgetLine, ChatSummary, DeleteResult, DriveStatus, FileContent, FileEntry, FolderNode,
-  Guard, IndexStatus, LatestRun, Message, ModelsState, RunEvent, SearchHit, SearchMode, Skill, SystemStatus, TrashItem,
+  AwsCosts, Guard, IndexStatus, LatestRun, Message, ModelsState, RunEvent, SearchHit, SearchMode, Skill, SystemStatus, TrashItem,
 } from "./types";
 
 /** Everything the screens can ask for. Two implementations: live (our backend) and demo. */
@@ -42,6 +42,7 @@ export interface Api {
   };
   models: {
     state(): Promise<ModelsState>;
+    costs(): Promise<AwsCosts>;
     /** Agent id -> its model and backups. Only what changed. */
     save(agents: Record<string, string[]>, embedding?: string): Promise<ModelsState>;
     /** One tiny request to every model that has a key. */
@@ -169,6 +170,7 @@ export const liveApi: Api = {
   },
   models: {
     state: () => call("GET", "/api/models"),
+    costs: () => call("GET", "/api/models/costs"),
     save: (agents, embedding) => call("POST", "/api/models", { agents, embedding }),
     test: () => call("POST", "/api/models/test"),
     connectAws: (key, region) => call("POST", "/api/models/aws", { key, region }),

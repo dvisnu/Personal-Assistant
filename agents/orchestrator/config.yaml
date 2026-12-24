@@ -49,7 +49,7 @@ skills:
 # around a specialist that is down.
 # Plugin CODE loads when the gateway starts: restart the gateway after changing this.
 plugins:
-  enabled: [hermes-mobile-app-connector, advanced-delegation, knowledge-base, file-ops, weather, news-feed, drive, argus-guard]
+  enabled: [hermes-mobile-app-connector, advanced-delegation, knowledge-base, file-ops, weather, news-feed, drive, argus-guard, aws-costs]
   # Same root as the knowledge profile (which one a call reads depends on the active profile).
   # delegate_to: in THIS profile the kb tools refuse and tell Argus to delegate. A SOUL rule
   # alone didn't stop Argus using them itself (Lesson 8.3); code does. Inside a knowledge

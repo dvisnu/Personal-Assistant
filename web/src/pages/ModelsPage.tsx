@@ -2,8 +2,8 @@ import { useState } from "react";
 import { AlertTriangle, Check, ChevronDown, Cloud, ExternalLink, FlaskConical, KeyRound } from "lucide-react";
 import type { AgentId, AgentModels, ModelInfo, ModelsState } from "../api/types";
 import { useApi, useToast } from "../lib/context";
-import { cn, errorText, formatAgo } from "../lib/format";
-import { setQuery, useKept, useQuery } from "../lib/query";
+import { cn, errorText, formatAgo, formatWhen } from "../lib/format";
+import { setQuery, useKept, usePoll, useQuery } from "../lib/query";
 import { AGENT_DOT, AGENT_TEXT, Button, Card, CardTitle, Dialog, Field, inputClass, LoadError, PageHeader, Skeleton, Spinner } from "../components/ui";
 
 interface Draft { agents: Partial<Record<AgentId, string[]>>; embedding?: string }
@@ -135,6 +135,69 @@ function AwsCard({ state, onState }: { state: ModelsState; onState: (s: ModelsSt
         </>}
       />
     </Card>
+  );
+}
+
+/** $12.34, but small amounts keep the digits that matter: $0.0312 */
+const spent = (n: number) => n > 0 && n < 0.0001 ? "< $0.0001" : `$${n.toFixed(n >= 1 || n === 0 ? 2 : 4)}`;
+const whole = (n: number) => n.toLocaleString("en-US");
+
+function CostsCard({ version }: { version: unknown }) {
+  const { api } = useApi();
+  const { data: costs, error, reload } = useQuery("models.costs", () => api.models.costs(), { version });
+  usePoll(reload, 10_000); // chats running meanwhile add to it
+  const cell = "border-t border-line-soft px-3.5 py-3";
+  const head = "border-t border-line bg-subtle px-3.5 py-2.5 font-semibold";
+  const tokens = "hidden sm:table-cell"; // on a phone only the cost has to fit
+  if (!costs) return error ? <LoadError title="Couldn't load the AWS costs" error={error} onRetry={() => void reload()} /> : <Skeleton className="h-40" />;
+  return (
+    <section aria-label="AWS costs" className="overflow-x-auto rounded-xl border border-line bg-surface">
+      <div className="flex flex-wrap items-start justify-between gap-3 px-5 py-4">
+        <div className="min-w-0 flex-[1_1_320px]">
+          <CardTitle>AWS costs, all time</CardTitle>
+          <p className="text-[13px] text-muted">The tokens AWS counted for each finished call, times AWS's list price, before tax and credits. Deleting a chat doesn't change it.</p>
+        </div>
+        <div className="text-right">
+          <div className="text-[24px] font-semibold leading-tight tabular-nums">{spent(costs.total)}</div>
+          {costs.since && <div className="text-[12px] text-muted">since {formatWhen(costs.since)}</div>}
+        </div>
+      </div>
+      {error && <div role="alert" className="px-5 pb-3 text-[12px] text-danger">Couldn't refresh: {error}</div>}
+      {costs.models.length === 0 ? <p className="border-t border-line-soft px-5 py-4 text-[13px] text-muted">No AWS calls yet.</p> : (
+        <table className="w-full border-separate border-spacing-0 text-[13px] tabular-nums">
+          <thead>
+            <tr className="text-right text-[12px] text-muted">
+              <th scope="col" className={cn(head, "pl-5 text-left")}>Model</th>
+              <th scope="col" className={head}>Calls</th>
+              <th scope="col" className={cn(head, tokens)}>Tokens read</th>
+              <th scope="col" className={cn(head, tokens)}>Tokens written</th>
+              <th scope="col" className={cn(head, "pr-5")}>Cost</th>
+            </tr>
+          </thead>
+          <tbody className="text-right">
+            {costs.models.map((m) => (
+              <tr key={m.model}>
+                <th scope="row" className={cn(cell, "pl-5 text-left font-medium")}>{m.name}</th>
+                <td className={cn(cell, "text-muted")}>{whole(m.calls)}</td>
+                <td className={cn(cell, tokens, "text-muted")}>{whole(m.read)}</td>
+                <td className={cn(cell, tokens, "text-muted")}>{whole(m.written)}</td>
+                <td className={cn(cell, "pr-5 font-medium")}>{m.unpriced === m.calls ? "Unknown" : spent(m.cost)}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot className="text-right font-semibold">
+            <tr>
+              <th scope="row" className="border-t border-line px-3.5 py-3 pl-5 text-left">Total</th>
+              <td className="border-t border-line px-3.5 py-3">{whole(costs.calls)}</td>
+              <td className={cn("border-t border-line px-3.5 py-3", tokens)}>{whole(costs.models.reduce((n, m) => n + m.read, 0))}</td>
+              <td className={cn("border-t border-line px-3.5 py-3", tokens)}>{whole(costs.models.reduce((n, m) => n + m.written, 0))}</td>
+              <td className="border-t border-line px-3.5 py-3 pr-5">{spent(costs.total)}</td>
+            </tr>
+          </tfoot>
+        </table>
+      )}
+      {costs.unpriced > 0 && <p className="border-t border-line-soft px-5 py-3 text-[12px] text-files">{costs.unpriced === 1 ? "1 call isn't" : `${whole(costs.unpriced)} calls aren't`} in the total: AWS didn't report the tokens, or the price isn't known.</p>}
+    </section>
   );
 }
 
@@ -270,7 +333,7 @@ export function ModelsPage() {
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
           <div>
             <CardTitle>All models</CardTitle>
-            <p className="text-[13px] text-muted">Prices are for 1 million tokens (about 750,000 words): what the model reads / what it writes.</p>
+            <p className="text-[13px] text-muted">Prices are for 1 million tokens (about 750,000 words): what the model reads / what it writes. AWS prices are for your region.</p>
           </div>
           <Button disabled={!!busy} onClick={() => void test()}>{busy === "test" ? <Spinner /> : <FlaskConical size={15} aria-hidden />}{busy === "test" ? "Testing…" : "Test models"}</Button>
         </div>
@@ -297,6 +360,8 @@ export function ModelsPage() {
           </tbody>
         </table>
       </section>
+
+      <CostsCard version={state} />
 
       {count > 0 && (
         <div className="sticky bottom-4 z-10 flex animate-rise flex-wrap items-center gap-x-5 gap-y-3 rounded-xl border border-line bg-surface px-5 py-3.5 shadow-lg" role="region" aria-label="Unsaved changes">

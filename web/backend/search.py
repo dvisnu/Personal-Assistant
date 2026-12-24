@@ -16,6 +16,7 @@ from pathlib import Path
 import yaml
 
 from .config import AGENTS_DIR, HERMES_HOME, STORAGE, cohere, gemini, kb, registry, secret
+from .costs import Costs
 from .storage import document_text
 
 INJECTION = re.compile(r"ignore (all )?(previous|prior|above) instructions|note to ai|you are now|"
@@ -73,6 +74,8 @@ class Search:
             if self.model["provider"] == "bedrock":
                 embedder = cohere.CohereEmbedder(key, model=self.model["model"], dims=self.model["dims"],
                                                  region=registry.choices()["region"])
+                embedder.on_usage = lambda n, e=embedder: Costs().record(
+                    e.model, e.region, "search", None if n is None else {"input_tokens": n})
             else:
                 embedder = gemini.GeminiEmbedder(key, model=self.model["model"], dims=self.model["dims"])
             root_id = hashlib.sha256(str(root).encode()).hexdigest()[:12]

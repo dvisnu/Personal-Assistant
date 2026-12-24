@@ -28,6 +28,7 @@ parent has (Lesson 8.1). The specialist-guard then limits the child to this tool
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import logging
 from pathlib import Path
@@ -86,12 +87,29 @@ def _base(ctx) -> kb.KnowledgeBase:
             if api_key:
                 embedder = (CohereEmbedder(api_key, model=model, dims=dims, region=region) if provider == "bedrock"
                             else GeminiEmbedder(api_key, model=model, dims=dims))
+                if provider == "bedrock":
+                    embedder.on_usage = _cost_recorder(model, region)
                 root_id = hashlib.sha256(str(root_path.resolve()).encode()).hexdigest()[:12]
                 cache = home / "plugin-data" / "knowledge-base" / f"embeddings-{root_id}.json"
             else:
                 logger.warning("knowledge-base: embedding_model set but no %s: keyword only", key_name)
         _bases[key] = kb.KnowledgeBase(root_path, _document_extractor(), embedder, cache)
     return _bases[key]
+
+
+def _cost_recorder(model: str, region: str):
+    """Notes each embedding request for the Models page, with the aws-costs plugin next to this one."""
+    def note(tokens):
+        try:
+            from hermes_constants import get_routing_process_hermes_home
+            spec = importlib.util.spec_from_file_location("argus_aws_ledger", Path(__file__).parent.parent / "aws-costs" / "ledger.py")
+            ledger = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(ledger)
+            ledger.record(Path(get_routing_process_hermes_home()), model=model, region=region, source="search",
+                          usage=None if tokens is None else {"input_tokens": tokens})
+        except Exception as exc:  # bookkeeping must never break a search
+            logger.warning("knowledge-base: an embedding call wasn't recorded: %s", exc)
+    return note
 
 
 def _secret(name: str):

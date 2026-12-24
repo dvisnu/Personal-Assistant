@@ -20,11 +20,17 @@ One Bedrock API key, entered on the Models page. USD per 1M tokens in `us-west-2
 | Claude Opus 4.6 | `global.anthropic.claude-opus-4-6-v1` | 5 | 25 |
 | Cohere Embed v4 (embeddings) | `global.cohere.embed-v4:0` | 0.12 | - |
 
+- Other regions differ: Mumbai costs about 20% more for the five non-Claude chat models, Claude and Cohere cost the same
+  everywhere. `models/catalog.yaml` has every region, and the page shows yours.
 - `global.` = AWS may answer from any of its regions. The other models run only in the region you pick.
 - Regions with every model: Oregon, Ohio, Mumbai, Sydney, Tokyo. N. Virginia lacks Qwen3 235B.
 - Checked live 2026-12-24: Argus on Opus 4.6 with weather, knowledge and drive on Haiku 4.5 (read-only questions).
   Not checked: tool use on the other five models, and changing files or Drive on any AWS model.
 - Cost seen there: about $0.12 per question in a new chat, almost all of it Argus on Opus (Hermes's estimate).
+- **What it really cost** is at the bottom of the Models page, all time, per model and in total (`plugins/aws-costs/`,
+  `web/backend/costs.py`): the tokens AWS counted for each call x AWS's list price for your region. Hermes's own number is
+  too low for Haiku 4.5 (it uses $0.80 / $4). Not in it: tax, credits, answers cut off before AWS sent the count (Stop),
+  and a few test requests plus the first Cohere indexing from before the list existed. The AWS bill has the last word.
 - Cohere's similarity floor is 0.27, measured on 13 sample questions + 5 the notes can't answer (Gemini's: 0.66).
 
 ## Defaults (free tiers)

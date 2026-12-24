@@ -1044,3 +1044,18 @@ The audit log was empty.
   be compared. The model's name is part of the cache key: switching means embedding every document once more.
 - **Backups should fail separately.** Lesson 19's two Nemotron routes were one company. An AWS model with a
   backup at another company keeps working when either is down.
+
+## Lesson 21: What did it really cost? (`plugins/aws-costs/`, `web/backend/costs.py`)
+
+- **Measure, don't predict.** With every answer AWS says how many tokens it counted. Cost = those tokens x the price.
+  An estimate guesses the tokens; this doesn't. (Only AWS's bill also knows your tax and credits.)
+- **Four kinds of tokens, four prices.** Read, written, *cache write* (AWS keeps the text for 5 minutes, 25% extra) and
+  *cache read* (the same text again, 90% off). Most of what Argus reads is the same instructions every time, so one
+  price for everything would be far off.
+- **All time means a separate record.** Hermes keeps usage with the chat: delete the chat and its cost disappears.
+  A **hook** (code Hermes runs after every call) copies the numbers, never the text, into a file of our own.
+- **Freeze the price.** Each call gets its price once. If AWS changes a price later, old calls keep the old one.
+- **Unknown is not zero.** A call without a token count or a known price is shown as such, not added as $0.
+- **Check against a second source.** Our sum matched Hermes's for Opus, not for Haiku. The difference was exactly 20%:
+  Hermes had an old price. Two sources that disagree are more useful than one you trust.
+- **Two programs, one file.** Hermes and the web server both add calls. SQLite makes them take turns, so none get lost.

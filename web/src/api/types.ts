@@ -148,6 +148,16 @@ export interface ModelsState {
   errors?: Record<string, string>;
 }
 
+/** What AWS cost since the first recorded call, from the tokens AWS counted. */
+export interface AwsCosts {
+  total: number; // USD
+  calls: number;
+  /** Calls not in the total: AWS reported no tokens, or we have no price for the model. */
+  unpriced: number;
+  since: string | null;
+  models: { model: string; name: string; calls: number; read: number; written: number; cost: number; unpriced: number }[];
+}
+
 export interface Skill {
   name: string;
   description: string;

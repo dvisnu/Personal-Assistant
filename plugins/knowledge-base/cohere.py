@@ -15,7 +15,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Sequence
+from typing import Callable, Optional, Sequence
 
 BATCH = 96
 RETRIES = 3            # on 429 (rate limit) and 5xx
@@ -31,6 +31,7 @@ class CohereEmbedder:
         if not REGION.fullmatch(region or ""):  # it becomes part of the address the key is sent to
             raise ValueError(f"not an AWS region: {region!r}")
         self.api_key, self.model, self.dims, self.region, self.timeout = api_key, model, dims, region, timeout
+        self.on_usage: Optional[Callable[[Optional[int]], None]] = None  # told the tokens AWS counted, per request
         self.model_id = f"{model}@{dims}"  # cache key: change model or size -> re-embed
 
     def embed_documents(self, docs: Sequence[tuple[str, str]]) -> list[list[float]]:
@@ -55,6 +56,9 @@ class CohereEmbedder:
             try:
                 with urllib.request.urlopen(request, timeout=self.timeout) as response:
                     data = json.loads(response.read().decode("utf-8"))
+                    counted = response.headers.get("X-Amzn-Bedrock-Input-Token-Count")
+                if self.on_usage:
+                    self.on_usage(int(counted) if counted else None)
                 break
             except urllib.error.HTTPError as exc:
                 retryable = exc.code == 429 or exc.code >= 500

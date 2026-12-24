@@ -25,7 +25,7 @@ tools:
     enabled: "off"
 
 plugins:
-  enabled: [specialist-guard, drive]
+  enabled: [specialist-guard, drive, aws-costs]
   disabled: [hermes-mobile-app-connector]
   # What drive_backup may copy to Drive. No value = backups refuse.
   entries:

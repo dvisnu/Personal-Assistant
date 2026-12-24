@@ -35,7 +35,7 @@ platform_toolsets:
 # blocks every tool not in platform_toolsets.cli above. Plugins are per-profile, so it must
 # be enabled in THIS profile (a copy is deployed into this profile's plugins/ folder).
 plugins:
-  enabled: [specialist-guard]
+  enabled: [specialist-guard, aws-costs]
   disabled: [hermes-mobile-app-connector]
 
 approvals:
