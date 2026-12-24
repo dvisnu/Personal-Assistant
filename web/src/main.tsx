@@ -14,6 +14,7 @@ import { FilesPage } from "./pages/FilesPage";
 import { KnowledgePage } from "./pages/KnowledgePage";
 import { AgentsPage } from "./pages/AgentsPage";
 import { ConnectionsPage } from "./pages/ConnectionsPage";
+import { ModelsPage } from "./pages/ModelsPage";
 
 const router = createBrowserRouter([
   {
@@ -28,6 +29,7 @@ const router = createBrowserRouter([
           { path: "files", element: <FilesPage /> },
           { path: "knowledge", element: <KnowledgePage /> },
           { path: "agents", element: <AgentsPage /> },
+          { path: "models", element: <ModelsPage /> },
           { path: "connections", element: <ConnectionsPage /> },
         ],
       },

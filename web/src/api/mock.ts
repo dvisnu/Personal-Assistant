@@ -10,7 +10,7 @@ import { SOULS } from "./souls";
 import type {
   AgentId, AgentInfo, ApprovalRequest, AssistantMessage, BudgetLine, ChatSummary, DriveStatus, Citation,
   FileContent, FileEntry, FileKind, FileReport, FolderNode, LatestRun, Message, RunEvent, SearchHit,
-  SearchMode, TraceStep, TrashItem,
+  ModelInfo, ModelsState, SearchMode, TraceStep, TrashItem,
 } from "./types";
 
 // ---------------------------------------------------------------- time helpers
@@ -538,7 +538,31 @@ async function argus(text: string, emit: Emit, runId: string): Promise<void> {
 const delay = <T,>(v: T, ms = 120) => sleep(ms).then(() => v);
 
 /** Signing in needs the real backend: the demo shows the screen but never pretends to connect. */
-const demoOnly = (): Promise<never> => Promise.reject(new ApiError("Start the backend to connect Google Drive.", 503));
+const demoOnly = (): Promise<never> => Promise.reject(new ApiError("This is demo mode. Start the backend to connect an account.", 503));
+const demoModel = (id: string, name: string, provider: string, providerLabel: string, context: number | null, price: ModelInfo["price"] = null): ModelInfo =>
+  ({ id, name, provider, providerLabel, short: ({ bedrock: "AWS", gemini: "Google" } as Record<string, string>)[provider] ?? providerLabel, context, price, ready: provider !== "bedrock", check: null, privacy: provider === "gemini" ? "Google's free tier may use what it reads to improve Google's products." : null });
+const demoAgent = (id: AgentId, name: string, models: string[], readsYourFiles = false) => ({ id, name, models, custom: null, readsYourFiles });
+const NEMOTRON = ["nemotron-3-ultra", "nemotron-3-ultra-openrouter"];
+const demoModels: ModelsState = {
+  agents: [
+    demoAgent("argus", "Argus", [...NEMOTRON, "gemini-3.5-flash-lite"]), demoAgent("research", "research", [...NEMOTRON, "gemini-3.5-flash-lite"]),
+    demoAgent("knowledge", "knowledge", NEMOTRON, true), demoAgent("files", "files", NEMOTRON, true), demoAgent("news", "news", NEMOTRON),
+    demoAgent("weather", "weather", ["gemini-3.5-flash-lite", "nemotron-3-ultra"]), demoAgent("drive", "drive", NEMOTRON, true),
+  ],
+  chat: [
+    demoModel("nemotron-3-ultra", "Nemotron 3 Ultra", "nvidia", "NVIDIA", 1_000_000),
+    demoModel("nemotron-3-ultra-openrouter", "Nemotron 3 Ultra", "openrouter", "OpenRouter", 1_000_000),
+    demoModel("gemini-3.5-flash-lite", "Gemini 3.5 Flash Lite", "gemini", "Google AI Studio", 1_000_000),
+    demoModel("aws-qwen3-235b", "Qwen3 235B A22B 2507", "bedrock", "AWS Bedrock", 256_000, { in: 0.22, out: 0.88 }),
+    demoModel("aws-claude-sonnet-4.6", "Claude Sonnet 4.6", "bedrock", "AWS Bedrock", 1_000_000, { in: 3, out: 15 }),
+  ],
+  embeddings: [
+    demoModel("gemini-embedding-2", "Gemini Embedding 2", "gemini", "Google AI Studio", null),
+    demoModel("aws-cohere-embed-v4", "Cohere Embed v4", "bedrock", "AWS Bedrock", null, { in: 0.12 }),
+  ],
+  embedding: "gemini-embedding-2", maxModels: 3,
+  aws: { connected: false, region: "us-west-2", regions: [{ id: "us-west-2", name: "US West (Oregon)" }] },
+};
 const DRIVE_DEMO: DriveStatus = {
   state: "ready", guardReady: true, error: null, url: null, clientPage: "https://console.cloud.google.com/", notice: "", foldersReady: false,
   folders: [["Argus", "everything Argus saves"], ["Research", "research briefs"], ["News", "news digests"], ["Study Notes", "notes from explain-tutor lessons"],
@@ -652,6 +676,22 @@ export const mockApi: Api = {
     cancel: () => delay(undefined),
     makeFolders: () => demoOnly(),
     disconnect: () => demoOnly(),
+  },
+  models: {
+    state: () => delay(structuredClone(demoModels)),
+    async save(agents, embedding) {
+      await sleep(900);
+      for (const a of demoModels.agents) if (agents[a.id]) a.models = agents[a.id];
+      if (embedding) demoModels.embedding = embedding;
+      return { ...structuredClone(demoModels), errors: {} };
+    },
+    async test() {
+      await sleep(900);
+      for (const m of [...demoModels.chat, ...demoModels.embeddings]) if (m.ready) m.check = m.id === "nemotron-3-ultra" ? { ok: false, detail: "Not available right now (demo)", at: now().toISOString() } : { ok: true, at: now().toISOString() };
+      return structuredClone(demoModels);
+    },
+    connectAws: () => demoOnly(),
+    disconnectAws: () => demoOnly(),
   },
   agents: {
     list: () => delay(AGENTS),

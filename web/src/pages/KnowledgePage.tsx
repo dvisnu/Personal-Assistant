@@ -10,7 +10,7 @@ import { Button, Card, CardTitle, Empty, LoadError, PageHeader, Skeleton, Spinne
 const MODES: { id: SearchMode; label: string; hint: string }[] = [
   { id: "hybrid", label: "Hybrid", hint: "Exact words and similar meaning together (default)." },
   { id: "keyword", label: "Keyword", hint: "Exact words only (BM25). Free: no API call." },
-  { id: "meaning", label: "Meaning", hint: "Similar meaning in other words (Gemini embeddings)." },
+  { id: "meaning", label: "Meaning", hint: "Similar meaning in other words." },
 ];
 
 const MATCH_STYLE: Record<SearchHit["matchedBy"], string> = {

@@ -122,6 +122,30 @@ def citations(text: str) -> list[dict]:
     return out[:8]
 
 
+# How plugins/file-ops words its two questions (fs.py, approval_request).
+FILE_CHANGE = re.compile(r"(move (file|folder) '.*to the trash|replace the contents of ')", re.I | re.S)
+SCRIPT = re.compile(r"^execute_code <<'PY'\n(.*)\nPY$", re.S)
+MAX_CODE = 20_000
+
+
+def _run_shape(ev: dict, agent: str, desc: str) -> dict:
+    command = str(ev.get("command") or "")
+    script = SCRIPT.match(command)
+    is_script = bool(script) or str(ev.get("pattern_key") or "") == "execute_code"
+    code = script.group(1) if script else command
+    detail = ("A script can read, change or delete files on this computer. Approve only if you can see why it's needed."
+              if is_script else f"Hermes stopped this command to ask you first. Reason: {desc or 'none given'}")
+    if len(code) > MAX_CODE:
+        detail += f" WARNING: only the first {MAX_CODE:,} of {len(code):,} characters are shown."
+    if not code:
+        detail += " WARNING: Hermes didn't say what it contains."
+    return {
+        "id": str(ev.get("request_id") or ev.get("prompt_id") or ev.get("approval_id") or uuid.uuid4().hex[:12]),
+        "agent": agent, "action": "run", "path": "a Python script" if is_script else "a command",
+        "detail": detail, "code": code[:MAX_CODE],
+    }
+
+
 def _approval_shape(ev: dict, agent: str) -> dict:
     desc = str(ev.get("description") or ev.get("command") or "")
     # By how the text STARTS (plugins/drive writes it): a file name can contain anything.
@@ -133,7 +157,9 @@ def _approval_shape(ev: dict, agent: str) -> dict:
             "id": str(ev.get("request_id") or ev.get("prompt_id") or ev.get("approval_id") or uuid.uuid4().hex[:12]),
             "agent": "drive", "action": action, "path": drive.group(2) or "Google Drive", "detail": desc[:1].upper() + desc[1:],
         }
-    action = "overwrite" if re.search(r"replace|overwrite", desc, re.I) else "delete"
+    if not FILE_CHANGE.match(desc):  # a script or a shell command: show what it is, and all of it
+        return _run_shape(ev, agent, desc)
+    action = "overwrite" if desc.lower().startswith("replace") else "delete"
     path_m = re.search(r"'([^']+)'", desc)
     return {
         "id": str(ev.get("request_id") or ev.get("prompt_id") or ev.get("approval_id") or uuid.uuid4().hex[:12]),

@@ -8,7 +8,8 @@ For each agent (files are copied first, then config is applied):
     SOUL.md     -> <profile home>/SOUL.md              (old version backed up first)
     skin.yaml   -> <profile home>/skins/<name>.yaml    (CLI look: name, labels)
     plugins/*   -> <profile home>/plugins/*            (every profile: plugins are per-profile)
-    config.yaml -> applied key by key with `hermes config set` (only keys that differ)
+    config.yaml -> applied key by key with `hermes config set` (only keys that differ),
+                   with the models you picked on the web UI's Models page on top
 
 Usage:
     python scripts/deploy.py               # deploy every agent
@@ -29,6 +30,9 @@ from pathlib import Path
 import yaml
 
 REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO))
+from models import registry  # noqa: E402  (which model each agent uses: models/choices.json)
+
 AGENTS_DIR = REPO / "agents"
 DEFAULT_PROFILE_AGENT = "orchestrator"  # this agent IS Hermes's default profile
 
@@ -112,7 +116,8 @@ def is_current(profile: str | None, key: str, wanted) -> bool:
 
 
 def deploy_config(profile: str | None, config_file: Path, dry_run: bool) -> int:
-    wanted = expand(yaml.safe_load(config_file.read_text(encoding="utf-8")) or {})
+    config = yaml.safe_load(config_file.read_text(encoding="utf-8")) or {}
+    wanted = expand(registry.with_choices(config_file.parent.name, config))  # the Models page wins
     changes = 0
     for key, value in flatten(wanted):
         if is_current(profile, key, value):

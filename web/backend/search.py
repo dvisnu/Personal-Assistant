@@ -2,7 +2,7 @@
 
 hybrid  = kb.KnowledgeBase.search (BM25 + embeddings, fused with RRF), what the agent uses
 keyword = BM25 only (free, no API call)
-meaning = embeddings only (Gemini)
+meaning = embeddings only (the model picked on the Models page)
 Embeddings share the knowledge profile's cache file, so nothing is embedded twice.
 """
 from __future__ import annotations
@@ -13,13 +13,20 @@ import threading
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from .config import HERMES_HOME, STORAGE, gemini, kb, secret
+import yaml
+
+from .config import AGENTS_DIR, HERMES_HOME, STORAGE, cohere, gemini, kb, registry, secret
 from .storage import document_text
 
 INJECTION = re.compile(r"ignore (all )?(previous|prior|above) instructions|note to ai|you are now|"
                        r"disregard (all|your) (previous|prior)|system prompt", re.I)
-MODEL, DIMS = "gemini-embedding-2", 768
-SIM_FLOOR, SIM_SPREAD = 0.66, 0.05
+
+
+def chosen_embedding() -> dict:
+    """The catalogue entry the knowledge agent uses (your choice, else its config.yaml)."""
+    config = yaml.safe_load((AGENTS_DIR / "knowledge" / "config.yaml").read_text(encoding="utf-8")) or {}
+    wanted = registry.current_embedding(registry.with_choices("knowledge", config))
+    return registry.find("embeddings", wanted or "gemini-embedding-2")
 
 
 class Usage:
@@ -51,17 +58,32 @@ usage = Usage()
 
 class Search:
     def __init__(self, root: Path = STORAGE):
-        root = root.resolve()
-        key = secret("GOOGLE_API_KEY")
+        self.root = root.resolve()
+        self.lock = threading.Lock()
+        self.last_indexed: datetime | None = None
+        self._open()
+
+    def _open(self):
+        root = self.root
+        self.model = chosen_embedding()
+        self.key_name = registry.catalog()["providers"][self.model["provider"]]["key"]
+        key = secret(self.key_name)
         embedder, cache = None, None
         if key:
-            embedder = gemini.GeminiEmbedder(key, model=MODEL, dims=DIMS)
+            if self.model["provider"] == "bedrock":
+                embedder = cohere.CohereEmbedder(key, model=self.model["model"], dims=self.model["dims"],
+                                                 region=registry.choices()["region"])
+            else:
+                embedder = gemini.GeminiEmbedder(key, model=self.model["model"], dims=self.model["dims"])
             root_id = hashlib.sha256(str(root).encode()).hexdigest()[:12]
             # the knowledge PROFILE's cache: same vectors the agent already paid for
             cache = HERMES_HOME / "profiles" / "knowledge" / "plugin-data" / "knowledge-base" / f"embeddings-{root_id}.json"
         self.base = kb.KnowledgeBase(root, document_text, embedder, cache)
-        self.lock = threading.Lock()
-        self.last_indexed: datetime | None = None
+
+    def reload(self):
+        """Another embedding model was picked. Its vectors are made at the next search or re-index."""
+        with self.lock:
+            self._open()
 
     @property
     def has_embeddings(self) -> bool:
@@ -80,7 +102,7 @@ class Search:
             for c, v in zip(missing, vectors):
                 b.vectors.vectors[keys[id(c)]] = v
             b.vectors.save(set(keys.values()))
-            return max(1, -(-len(missing) // gemini.BATCH))
+            return max(1, -(-len(missing) // (cohere if self.model["provider"] == "bedrock" else gemini).BATCH))
         return 0
 
     def query(self, q: str, mode: str, limit: int = 8) -> list[dict]:
@@ -101,16 +123,16 @@ class Search:
             if mode != "keyword":
                 if not self.has_embeddings:
                     if mode == "meaning":
-                        raise RuntimeError("meaning search needs GOOGLE_API_KEY in Hermes's .env")
+                        raise RuntimeError(f"meaning search needs {self.key_name} in Hermes's .env")
                 else:
                     usage.add("embed", self._embed_missing(chunks) + 1)
                     sim = self.base._similarities(q, chunks, ids)
             # Embeddings score EVERY passage; unrelated ones still land around 0.55-0.67 with
             # Gemini Embedding 2 (measured on the samples). Keep only clear matches: near the
-            # best score and above that noise floor.
+            # best score and above that noise floor. Each model has its own floor (models/catalog.yaml).
             best = max(sim.values(), default=0.0)
             sim_rank = [i for i in sorted(sim, key=sim.get, reverse=True)
-                        if sim[i] >= max(SIM_FLOOR, best - SIM_SPREAD)][:20]
+                        if sim[i] >= max(self.model["floor"], best - self.model["spread"])][:20]
             if mode == "keyword":
                 order = kw_rank
             elif mode == "meaning":
@@ -145,7 +167,7 @@ class Search:
             "documents": len({c.file for c in chunks}) + len(self.base.skipped),
             "passages": len(chunks),
             "fileTypes": sorted(kb.SUPPORTED_EXTENSIONS),
-            "embeddings": "Gemini Embedding 2, cached" if self.has_embeddings else "off (keyword only)",
+            "embeddings": f"{self.model['name']}, cached" if self.has_embeddings else "off (keyword only)",
             "lastIndexed": self.last_indexed.isoformat(timespec="seconds") if self.last_indexed else None,
         }
 

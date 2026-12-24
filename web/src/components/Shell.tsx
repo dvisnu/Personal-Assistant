@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
-import { Cpu, Folder, Menu, MessageSquare, Plug, Plus, Search, X } from "lucide-react";
+import { Cpu, Folder, Menu, MessageSquare, Plug, Plus, Search, SlidersHorizontal, X } from "lucide-react";
 import type { ChatSummary } from "../api/types";
 import { ChatStore, useActivity, type Activity } from "../chat/store";
 import { useApi, useToast } from "../lib/context";
@@ -152,6 +152,7 @@ const NAV = [
   { to: "/files", label: "Files", icon: Folder },
   { to: "/knowledge", label: "Knowledge", icon: Search },
   { to: "/agents", label: "Agents", icon: Cpu },
+  { to: "/models", label: "Models", icon: SlidersHorizontal },
   { to: "/connections", label: "Connections", icon: Plug },
 ];
 

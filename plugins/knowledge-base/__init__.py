@@ -11,8 +11,10 @@ Config (per profile, set by scripts/deploy.py):
     plugins.entries.knowledge-base.settings.delegate_to: <profile>   (optional)
     plugins.entries.knowledge-base.settings.embedding_model: gemini-embedding-2  (optional)
     plugins.entries.knowledge-base.settings.embedding_dims: 768                  (optional)
-embedding_model set -> hybrid search (BM25 + Gemini embeddings, fused with RRF), using the
-profile's GOOGLE_API_KEY. Vectors are cached in <profile home>/plugin-data/knowledge-base/.
+    plugins.entries.knowledge-base.settings.embedding_provider: gemini | bedrock (default gemini)
+    plugins.entries.knowledge-base.settings.embedding_region: us-west-2          (bedrock only)
+embedding_model set -> hybrid search (BM25 + embeddings, fused with RRF), using the profile's
+GOOGLE_API_KEY (gemini) or AWS_BEARER_TOKEN_BEDROCK (bedrock: Cohere Embed v4). Vectors are cached in <profile home>/plugin-data/knowledge-base/.
 No key, quota exhausted or network down -> keyword search, and results say so.
 No root configured -> every tool returns an error (fail closed, never a default folder).
 delegate_to set -> the tools refuse in THIS profile and say which specialist to delegate to.
@@ -31,6 +33,7 @@ import logging
 from pathlib import Path
 
 from . import kb
+from .cohere import CohereEmbedder
 from .gemini import GeminiEmbedder
 
 logger = logging.getLogger(__name__)
@@ -71,18 +74,22 @@ def _base(ctx) -> kb.KnowledgeBase:
         raise RuntimeError(f"knowledge base folder does not exist: {root_path}")
     model = ctx.get_config("embedding_model")
     dims = int(ctx.get_config("embedding_dims") or 768)
+    provider = ctx.get_config("embedding_provider") or "gemini"
+    region = ctx.get_config("embedding_region") or "us-west-2"
     home = _profile_home()
-    key = f"{root_path.resolve()}|{model}|{dims}|{home}"
+    key = f"{root_path.resolve()}|{provider}|{model}|{dims}|{region}|{home}"
     if key not in _bases:
         embedder, cache = None, None
         if model:
-            api_key = _secret("GOOGLE_API_KEY")
+            key_name = "AWS_BEARER_TOKEN_BEDROCK" if provider == "bedrock" else "GOOGLE_API_KEY"
+            api_key = _secret(key_name)
             if api_key:
-                embedder = GeminiEmbedder(api_key, model=model, dims=dims)
+                embedder = (CohereEmbedder(api_key, model=model, dims=dims, region=region) if provider == "bedrock"
+                            else GeminiEmbedder(api_key, model=model, dims=dims))
                 root_id = hashlib.sha256(str(root_path.resolve()).encode()).hexdigest()[:12]
                 cache = home / "plugin-data" / "knowledge-base" / f"embeddings-{root_id}.json"
             else:
-                logger.warning("knowledge-base: embedding_model set but no GOOGLE_API_KEY: keyword only")
+                logger.warning("knowledge-base: embedding_model set but no %s: keyword only", key_name)
         _bases[key] = kb.KnowledgeBase(root_path, _document_extractor(), embedder, cache)
     return _bases[key]
 

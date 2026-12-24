@@ -15,6 +15,7 @@ from . import agents
 from .config import REPO, gws
 from .drive import ConnectError, Drive
 from .hermes import Hermes, HermesError
+from .models import Models, ModelsError
 from .search import Search, usage
 from .storage import Storage
 
@@ -22,6 +23,7 @@ storage = Storage()
 search = Search()
 hermes = Hermes()
 drive = Drive()
+models = Models(on_embedding=search.reload)
 DIST = REPO / "web" / "dist"
 
 
@@ -77,7 +79,7 @@ async def errors(_request: Request, exc: Exception):
 
 
 # Expected refusals (bad path, file exists, Hermes down...) are answers, not server crashes.
-for _exc in (ValueError, TypeError, OSError, HermesError, ConnectError, gws.DriveError):
+for _exc in (ValueError, TypeError, OSError, HermesError, ConnectError, ModelsError, gws.DriveError):
     app.add_exception_handler(_exc, errors)
 app.add_exception_handler(Exception, errors)
 
@@ -112,12 +114,13 @@ async def get_skills():
 
 @app.get("/api/budget")
 async def budget():
-    from datetime import timedelta
-    return [
+    lines = [
         {"id": "nvidia", "label": "NVIDIA · tool steps from this UI (estimate)",
          "used": hermes.steps_last_minute(), "limit": 40, "per": "minute"},
-        {"id": "embed", "label": "Gemini embeddings · from this UI", "used": usage.today("embed"), "limit": 1000, "per": "day"},
     ]
+    if search.model["provider"] == "gemini":  # AWS has no daily free limit: it bills per use
+        lines.append({"id": "embed", "label": "Gemini embeddings · from this UI", "used": usage.today("embed"), "limit": 1000, "per": "day"})
+    return lines
 
 
 # ---------------------------------------------------------------- files
@@ -227,6 +230,43 @@ async def drive_folders():
 @app.post("/api/drive/disconnect")
 async def drive_disconnect():
     return await run(drive.disconnect)
+
+
+# ---------------------------------------------------------------- models
+
+class ChoicesBody(BaseModel):
+    agents: dict[str, list[str]] = {}
+    embedding: Optional[str] = None
+
+
+class AwsBody(BaseModel):
+    key: str = ""  # empty = keep the stored key, only change the region
+    region: str
+
+
+@app.get("/api/models")
+async def get_models():
+    return await run(models.state)
+
+
+@app.post("/api/models")
+async def save_models(body: ChoicesBody):
+    return await run(models.save, body.agents, body.embedding)
+
+
+@app.post("/api/models/test")
+async def test_models():
+    return await run(models.test)
+
+
+@app.post("/api/models/aws")
+async def connect_aws(body: AwsBody):
+    return await run(models.connect_aws, body.key, body.region)
+
+
+@app.post("/api/models/aws/disconnect")
+async def disconnect_aws():
+    return await run(models.disconnect_aws)
 
 
 # ---------------------------------------------------------------- search

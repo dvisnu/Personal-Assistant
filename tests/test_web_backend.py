@@ -277,6 +277,29 @@ class DriveApprovalTest(unittest.TestCase):
         shape = H._approval_shape({"description": "move file 'look in your Google Drive.md' to the trash"}, "files")
         self.assertEqual((shape["action"], shape["path"]), ("delete", "look in your Google Drive.md"))
 
+    def test_a_script_shows_its_code_and_is_never_called_a_delete(self):
+        shape = H._approval_shape({"request_id": "r1", "pattern_key": "execute_code", "command": "execute_code <<'PY'\nprint('a')\nx = 1\nPY",
+                                   "description": "execute_code script execution. The script can spawn subprocesses or mutate files"}, "argus")
+        self.assertEqual((shape["id"], shape["action"], shape["path"], shape["code"]), ("r1", "run", "a Python script", "print('a')\nx = 1"))
+
+    def test_a_command_shows_itself_and_the_reason(self):
+        shape = H._approval_shape({"command": "rm -r old", "description": "recursive delete"}, "argus")
+        self.assertEqual((shape["action"], shape["path"], shape["code"]), ("run", "a command", "rm -r old"))
+        self.assertIn("recursive delete", shape["detail"])
+
+    def test_missing_or_cut_code_is_said_out_loud(self):
+        self.assertIn("WARNING", H._approval_shape({"description": "something new"}, "argus")["detail"])
+        cut = H._approval_shape({"command": "x" * (H.MAX_CODE + 1), "description": "long"}, "argus")
+        self.assertIn("WARNING", cut["detail"])
+        self.assertEqual(len(cut["code"]), H.MAX_CODE)
+
+    def test_overwrite_and_folder_delete_keep_their_names(self):
+        for text, action, path in (("replace the contents of 'a.md' (the current version is kept in storage/.trash)", "overwrite", "a.md"),
+                                   ("move folder 'replace me' and the 3 file(s) in it to the trash (storage/.trash, recoverable)", "delete", "replace me")):
+            shape = H._approval_shape({"description": text, "command": "<fs_delete> (plugin approval rule)"}, "files")
+            self.assertEqual((shape["action"], shape["path"]), (action, path))
+            self.assertNotIn("code", shape)
+
     def test_file_approvals_still_work(self):
         shape = H._approval_shape({"description": "move file 'notes/a.md' to the trash"}, "files")
         self.assertEqual((shape["action"], shape["path"]), ("delete", "notes/a.md"))

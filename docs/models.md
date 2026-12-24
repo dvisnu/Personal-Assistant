@@ -1,6 +1,35 @@
 # Model allocation
 
-All free tiers. Limits: RPM = requests/minute, TPM = tokens/minute, RPD = requests/day.
+**Which model each agent uses is now picked on the web UI's Models page.** The list of models is
+`models/catalog.yaml`; your choices are saved in `models/choices.json` and win over the defaults below
+(which are in `agents/<name>/config.yaml`). `scripts/deploy.py` respects them.
+
+## AWS Bedrock (added 2026-12-24, paid)
+
+One Bedrock API key, entered on the Models page. USD per 1M tokens in `us-west-2`, from AWS's price list:
+
+| Model | Bedrock ID | Reads | Writes |
+|---|---|---|---|
+| gpt-oss-120b | `openai.gpt-oss-120b-1:0` | 0.15 | 0.60 |
+| Qwen3 235B A22B 2507 | `qwen.qwen3-235b-a22b-2507-v1:0` | 0.22 | 0.88 |
+| MiniMax M2.5 | `minimax.minimax-m2.5` | 0.30 | 1.20 |
+| Mistral Large 3 | `mistral.mistral-large-3-675b-instruct` | 0.50 | 1.50 |
+| DeepSeek V3.2 | `deepseek.v3.2` | 0.62 | 1.85 |
+| Claude Haiku 4.5 | `global.anthropic.claude-haiku-4-5-20251001-v1:0` | 1 | 5 |
+| Claude Sonnet 4.6 | `global.anthropic.claude-sonnet-4-6` | 3 | 15 |
+| Claude Opus 4.6 | `global.anthropic.claude-opus-4-6-v1` | 5 | 25 |
+| Cohere Embed v4 (embeddings) | `global.cohere.embed-v4:0` | 0.12 | - |
+
+- `global.` = AWS may answer from any of its regions. The other models run only in the region you pick.
+- Regions with every model: Oregon, Ohio, Mumbai, Sydney, Tokyo. N. Virginia lacks Qwen3 235B.
+- Checked live 2026-12-24: Argus on Opus 4.6 with weather, knowledge and drive on Haiku 4.5 (read-only questions).
+  Not checked: tool use on the other five models, and changing files or Drive on any AWS model.
+- Cost seen there: about $0.12 per question in a new chat, almost all of it Argus on Opus (Hermes's estimate).
+- Cohere's similarity floor is 0.27, measured on 13 sample questions + 5 the notes can't answer (Gemini's: 0.66).
+
+## Defaults (free tiers)
+
+Limits: RPM = requests/minute, TPM = tokens/minute, RPD = requests/day.
 
 **Rule of thumb:** one agent task costs about 10–20 requests (each think → tool → read
 step is one request). A model's RPD divided by ~15 is roughly how many tasks per day it can handle.

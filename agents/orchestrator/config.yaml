@@ -45,9 +45,11 @@ skills:
 # kb_search. Safe: Argus already has read_file everywhere; these tools are read-only, storage/ only.
 # file-ops: same reason (the files child needs them). It CAN write, so delegate_to below makes
 # every fs_* tool refuse in Argus itself; only the files child, with its own settings, uses them.
+# argus-guard: limits Argus itself (Lesson 19): it can't touch Hermes's own settings, and can't work
+# around a specialist that is down.
 # Plugin CODE loads when the gateway starts: restart the gateway after changing this.
 plugins:
-  enabled: [hermes-mobile-app-connector, advanced-delegation, knowledge-base, file-ops, weather, news-feed, drive]
+  enabled: [hermes-mobile-app-connector, advanced-delegation, knowledge-base, file-ops, weather, news-feed, drive, argus-guard]
   # Same root as the knowledge profile (which one a call reads depends on the active profile).
   # delegate_to: in THIS profile the kb tools refuse and tell Argus to delegate. A SOUL rule
   # alone didn't stop Argus using them itself (Lesson 8.3); code does. Inside a knowledge

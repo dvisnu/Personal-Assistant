@@ -74,7 +74,7 @@ export function BudgetCard({ live }: { live?: boolean }) {
       {lines ? lines.map((l) => (
         <Meter key={l.id} label={l.label} used={l.used} limit={l.limit} unit={l.per === "minute" ? "per min" : "today"} tone={tone[l.id]} />
       )) : <div className="h-24" />}
-      <div className="text-[12px] text-muted">If NVIDIA is busy: OpenRouter (same model), then Gemini Flash Lite for Argus and research only.</div>
+      <div className="text-[12px] text-muted">If a model is busy or down, the agent's backups take over. You pick them on the Models page.</div>
     </section>
   );
 }

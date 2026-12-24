@@ -1,6 +1,6 @@
 import type {
   AgentInfo, BudgetLine, ChatSummary, DeleteResult, DriveStatus, FileContent, FileEntry, FolderNode,
-  Guard, IndexStatus, LatestRun, Message, RunEvent, SearchHit, SearchMode, Skill, SystemStatus, TrashItem,
+  Guard, IndexStatus, LatestRun, Message, ModelsState, RunEvent, SearchHit, SearchMode, Skill, SystemStatus, TrashItem,
 } from "./types";
 
 /** Everything the screens can ask for. Two implementations: live (our backend) and demo. */
@@ -39,6 +39,16 @@ export interface Api {
     budget(): Promise<BudgetLine[]>;
     guards(): Promise<Guard[]>;
     skills(): Promise<Skill[]>;
+  };
+  models: {
+    state(): Promise<ModelsState>;
+    /** Agent id -> its model and backups. Only what changed. */
+    save(agents: Record<string, string[]>, embedding?: string): Promise<ModelsState>;
+    /** One tiny request to every model that has a key. */
+    test(): Promise<ModelsState>;
+    /** An empty key keeps the stored one and only changes the region. */
+    connectAws(key: string, region: string): Promise<ModelsState>;
+    disconnectAws(): Promise<ModelsState>;
   };
   chat: {
     list(): Promise<ChatSummary[]>;
@@ -156,6 +166,13 @@ export const liveApi: Api = {
     budget: () => call("GET", "/api/budget"),
     guards: () => call("GET", "/api/guards"),
     skills: () => call("GET", "/api/skills"),
+  },
+  models: {
+    state: () => call("GET", "/api/models"),
+    save: (agents, embedding) => call("POST", "/api/models", { agents, embedding }),
+    test: () => call("POST", "/api/models/test"),
+    connectAws: (key, region) => call("POST", "/api/models/aws", { key, region }),
+    disconnectAws: () => call("POST", "/api/models/aws/disconnect"),
   },
   chat: {
     list: () => call("GET", "/api/chats"),

@@ -1,0 +1,36 @@
+{
+  "agents": {
+    "drive": [
+      "aws-claude-haiku-4.5",
+      "nemotron-3-ultra-openrouter"
+    ],
+    "files": [
+      "aws-claude-haiku-4.5",
+      "nemotron-3-ultra-openrouter"
+    ],
+    "knowledge": [
+      "aws-claude-haiku-4.5",
+      "nemotron-3-ultra-openrouter"
+    ],
+    "news": [
+      "aws-claude-haiku-4.5",
+      "nemotron-3-ultra-openrouter"
+    ],
+    "orchestrator": [
+      "aws-claude-opus-4.6",
+      "nemotron-3-ultra-openrouter",
+      "gemini-3.5-flash-lite"
+    ],
+    "research": [
+      "aws-claude-haiku-4.5",
+      "nemotron-3-ultra-openrouter",
+      "gemini-3.5-flash-lite"
+    ],
+    "weather": [
+      "aws-claude-haiku-4.5",
+      "nemotron-3-ultra"
+    ]
+  },
+  "embedding": "aws-cohere-embed-v4",
+  "region": "ap-south-1"
+}

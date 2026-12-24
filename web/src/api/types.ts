@@ -108,6 +108,46 @@ export interface Guard {
   active: boolean;
 }
 
+// ---------- Models ----------
+
+export interface ModelInfo {
+  id: string;
+  name: string;
+  provider: string;
+  providerLabel: string;
+  /** The same, where there is little room. */
+  short: string;
+  /** What to know before private text goes there. */
+  privacy?: string | null;
+  context?: number | null;
+  /** USD per 1M tokens; none = a free tier. */
+  price?: { in: number; out?: number } | null;
+  /** Its provider has a key. */
+  ready: boolean;
+  check?: { ok: boolean; detail?: string | null; at: string } | null;
+}
+
+export interface AgentModels {
+  id: AgentId;
+  name: string;
+  /** The model it uses, then its backups. */
+  models: string[];
+  /** Set when Hermes uses a model that isn't in our list. */
+  custom?: string | null;
+  readsYourFiles: boolean;
+}
+
+export interface ModelsState {
+  agents: AgentModels[];
+  chat: ModelInfo[];
+  embeddings: ModelInfo[];
+  embedding: string | null;
+  maxModels: number;
+  aws: { connected: boolean; region: string; regions: { id: string; name: string }[] };
+  /** After saving: who kept the old model, and why (agent id, or "embedding"). */
+  errors?: Record<string, string>;
+}
+
 export interface Skill {
   name: string;
   description: string;
@@ -153,9 +193,11 @@ export interface Delegation {
 export interface ApprovalRequest {
   id: string;
   agent: AgentId;
-  action: "delete" | "overwrite" | "create" | "rename" | "move" | "rename and move" | "copy" | "edit" | "back up" | "restore";
+  action: "delete" | "overwrite" | "create" | "rename" | "move" | "rename and move" | "copy" | "edit" | "back up" | "restore" | "run";
   path: string;
   detail: string;
+  /** The full script or command, for "run": what a yes would really start. */
+  code?: string;
 }
 
 /** expired = nobody answered in time, or the run ended first: Hermes no longer waits for it. */

@@ -988,16 +988,18 @@ class Guard(unittest.TestCase):
     def test_general_tools_cannot_use_gwscli(self):
         for tool, args in (("terminal", {"command": "& $HOME/bin/GWSCLI.exe drive search_files"}),
                            ("execute_code", {"code": "subprocess.run(['gwscli', 'auth', 'status'])"}),
+                           ("execute_code", {"code": 'subprocess.run(["gws", "drive", "files", "list"])'}),
+                           ("terminal", {"command": "& $HOME/bin/gws*i.exe auth status"}),
                            ("read_file", {"path": r"C:\Users\x\AppData\Roaming\gwscli\token.json"})):
             self.assertIn("blocked", guard.check(tool, args) or "", tool)
 
     def test_everything_else_is_untouched(self):
-        for tool, args in (("terminal", {"command": "dir"}), ("terminal", None), ("delegate_task", {"goal": "what is gwscli?"})):
+        for tool, args in (("terminal", {"command": "dir"}), ("terminal", None), ("read_file", {"path": "plugins/drive/gws.py"}), ("delegate_task", {"goal": "what is gwscli?"})):
             self.assertIsNone(guard.check(tool, args))
 
     def test_known_gap_disguised_command(self):
         """A text check, not a sandbox. If this starts failing, the guard got better: update guard.py."""
-        self.assertIsNone(guard.check("terminal", {"command": "& $HOME/bin/gws*i.exe auth status"}))
+        self.assertIsNone(guard.check("terminal", {"command": "& $HOME/bin/g*scli.exe auth status"}))
 
 
 if __name__ == "__main__":

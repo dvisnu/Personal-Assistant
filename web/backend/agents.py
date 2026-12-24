@@ -5,7 +5,7 @@ from pathlib import Path
 
 import yaml
 
-from .config import AGENTS_DIR, SKILLS_DIR
+from .config import AGENTS_DIR, SKILLS_DIR, registry
 
 # folder in agents/ -> id the UI uses, plus the words a person needs (not in any config file)
 AGENTS = {
@@ -25,20 +25,21 @@ TOOLSETS = {
     "weather": ["weather_forecast"],
     "drive": ["drive_search", "drive_read", "drive_report", "drive_create", "drive_create_folder", "drive_trash", "drive_restore", "drive_move", "drive_copy", "drive_edit_doc", "drive_edit_sheet", "drive_backup"],
 }
-PROVIDERS = {"nvidia": "NVIDIA", "openrouter": "OpenRouter", "gemini": "Google AI Studio"}
+PROVIDERS = {k: p["label"] for k, p in registry.catalog()["providers"].items()}
+NAMES = {m["model"]: m["name"] for m in registry.catalog()["chat"]}
 
 
 def _config(folder: str) -> dict:
+    """The agent's config.yaml, with what you picked on the Models page on top."""
     try:
-        return yaml.safe_load((AGENTS_DIR / folder / "config.yaml").read_text(encoding="utf-8")) or {}
+        config = yaml.safe_load((AGENTS_DIR / folder / "config.yaml").read_text(encoding="utf-8")) or {}
     except FileNotFoundError:
         return {}
+    return registry.with_choices(folder, config)
 
 
 def _model_name(model: str) -> str:
-    m = model.split("/")[-1].removesuffix(":free")
-    pretty = {"nemotron-3-ultra-550b-a55b": "Nemotron 3 Ultra", "gemini-3.5-flash-lite": "Gemini 3.5 Flash Lite"}
-    return pretty.get(m, m)
+    return NAMES.get(model) or model.split("/")[-1].removesuffix(":free")
 
 
 def agents() -> list[dict]:
@@ -84,6 +85,8 @@ def guards() -> list[dict]:
          "active": "drive" in enabled["orchestrator"]},
         {"name": "Drive permission", "description": "Anything that changes your Google Drive needs your yes, once per request. Reading doesn't.",
          "active": "drive" in enabled["drive"] and ((_config("drive").get("approvals") or {}).get("mode") == "manual")},
+        {"name": "Settings guard", "description": "Argus can't read or change its own settings and logins, or work around a specialist that is down.",
+         "active": "argus-guard" in enabled["orchestrator"]},
         {"name": "Trash", "description": "Nothing is erased until you erase it.", "active": True},
     ]
 

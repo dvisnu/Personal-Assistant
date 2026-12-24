@@ -149,6 +149,9 @@ function ApprovalCard({ approval, onDecide }: { approval: Approval; onDecide: (a
         <span className="capitalize">{approval.agent}</span> wants to <b>{approval.action}</b>{" "}
         <span className="rounded border border-warn-line bg-surface px-1.5 py-px font-mono text-[12.5px]">{approval.path}</span>
       </div>
+      {approval.code && (
+        <pre tabIndex={0} aria-label="What would run" className="max-h-72 overflow-auto whitespace-pre-wrap rounded-lg border border-line bg-surface p-3 font-mono text-[12.5px] [overflow-wrap:anywhere]">{approval.code}</pre>
+      )}
       <div className="text-[13px] text-muted [overflow-wrap:anywhere]">{approval.detail}</div>
       {pending && (
         <div className="flex flex-wrap gap-2">

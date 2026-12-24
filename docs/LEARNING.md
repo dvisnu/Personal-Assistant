@@ -1004,3 +1004,43 @@ The audit log was empty.
   is dropped. The same goes for an answer that arrives after you left the page.
 - **Test the bad days.** Hermes off showed demo data next to a working server: noticing that Hermes
   is off takes 2 s on Windows, and the page gave up after 1.5 s.
+
+
+## Lesson 19: The day the main model was down (`plugins/argus-guard/`)
+
+- **What happened (24 December 2026).** The same model runs Argus and most specialists, on two providers. Both
+  failed together, because OpenRouter's free version runs on NVIDIA too: **two names, one point of failure**.
+  Argus fell back to a much weaker model. The Drive agent has no such fallback (privacy), so it stopped.
+- **A weak model with strong tools is the risky moment.** The SOUL said "if a delegation fails, say so". The
+  fallback model instead read Hermes's config and login file through scripts, then ran `hermes config set`
+  three times. It even tried to move the specialists to Gemini, against the privacy decision.
+- **Who may change the rules?** Those commands showed no card: Hermes's list of dangerous commands is about
+  losing data, not about settings. But whoever can edit the settings can switch off every other guard. So
+  `settings.py` keeps Argus out of Hermes's own folder and away from the `hermes` program.
+- **Stopping is a feature.** `outage.py` notices a failed delegation (`post_tool_call` sees the result) and
+  blocks workaround tools until your next message (`pre_tool_call`). Web search and other specialists still work.
+- **A permission card you can't judge isn't permission.** The card called every unknown request a "delete" and
+  hid the script, so twelve approvals were given blind. Now it says "run a Python script" and shows the code.
+  If it doesn't know something, it says so: guessing a label is worse than having none.
+- **Guards match what people type, not what you had in mind.** The Drive guard blocked `gwscli`; Argus guessed
+  `gws`. It failed only because no such program exists. Text checks remain a fence, not a wall: a disguised
+  path still slips through, and a test records that gap for Phase 8.
+
+## Lesson 20: Choosing models (`models/`, `web/backend/models.py`, the Models page)
+
+- **A catalogue and a choice are two different things.** `models/catalog.yaml` says what exists (name, address,
+  price). `models/choices.json` says who uses what. Adding a model is one line and no code.
+- **One owner per fact.** Deploy copies the repo's settings into Hermes. If the page changed only Hermes, the
+  next deploy would silently undo your choice. So both read the same file through `models/registry.py`.
+- **Switch in one step.** A model is three settings: provider, name, address. Written one by one, a message sent
+  in between could go to AWS with NVIDIA's model name. The page writes all three at once, the main model last.
+- **Test before you trust.** A new key is tried on every AWS model *before* it is saved. "Test models" would have
+  shown the Nemotron outage in seconds: the provider still listed the model, it just didn't answer.
+- **Where a key may travel.** From the page to our server on this PC, into Hermes's `.env` files, and to AWS.
+  Never into the repo, a log, a reply to the page, or a command line (other programs can read those).
+- **A region is part of an address.** The key is sent to `bedrock-runtime.<region>.amazonaws.com`. If any text were
+  accepted as a region, a trick value could send your key to someone else's server. So it must be on the list.
+- **Embeddings aren't interchangeable.** Each model draws its own map of meaning, so vectors from two models can't
+  be compared. The model's name is part of the cache key: switching means embedding every document once more.
+- **Backups should fail separately.** Lesson 19's two Nemotron routes were one company. An AWS model with a
+  backup at another company keeps working when either is down.
