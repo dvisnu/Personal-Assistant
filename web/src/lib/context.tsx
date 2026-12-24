@@ -1,4 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { AlertTriangle, X } from "lucide-react";
 import { connect, type Api } from "../api/client";
 import type { SystemStatus } from "../api/types";
 import { usePoll } from "./query";
@@ -103,30 +105,33 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={push}>
       {children}
       {/* top right on small screens: the bottom belongs to the message box */}
-      <div ref={layer} popover="manual" aria-live="polite" className="pointer-events-none fixed inset-auto right-5 top-[4.5rem] m-0 flex w-[min(380px,calc(100vw-2.5rem))] flex-col gap-2 overflow-visible border-0 bg-transparent p-0 text-ink xl:bottom-5 xl:top-auto">
-        {toasts.map((t) => (
-          <div
-            key={t.id}
-            role={t.tone === "error" ? "alert" : "status"}
-            className={`pointer-events-auto animate-rise rounded-xl border bg-surface px-4 py-3 shadow-lg shadow-black/5 ${t.tone === "error" ? "border-warn-line" : "border-line"}`}
-          >
-            <div className="flex items-start gap-3">
-              <div className="min-w-0 flex-1">
-                <div className={`font-semibold ${t.tone === "error" ? "text-danger" : ""}`}>{t.title}</div>
-                {t.body && <div className="mt-0.5 break-words font-mono text-[12px] text-muted">{t.body}</div>}
-              </div>
-              {t.action && (
-                <button
-                  className="h-8 shrink-0 rounded-md border border-control px-3 text-[13px] font-medium hover:bg-ground"
-                  onClick={() => { t.action!.run(); dismiss(t.id); }}
-                >
-                  {t.action.label}
-                </button>
-              )}
-              <button aria-label="Dismiss" className="-mr-1 h-8 w-8 shrink-0 rounded-md text-faint hover:bg-ground" onClick={() => dismiss(t.id)}>×</button>
-            </div>
-          </div>
-        ))}
+      <div ref={layer} popover="manual" aria-live="polite" className="toasts pointer-events-none fixed inset-auto right-5 top-[4.5rem] m-0 flex w-[min(360px,calc(100vw-2.5rem))] flex-col gap-2 overflow-visible border-0 bg-transparent p-0 text-ink xl:bottom-5 xl:top-auto">
+        <AnimatePresence mode="popLayout">
+          {toasts.map((t) => {
+            const bad = t.tone === "error";
+            return (
+              <motion.div
+                key={t.id} layout
+                initial={{ opacity: 0, y: 18, scale: 0.96 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, x: 30, transition: { duration: 0.18 } }}
+                transition={{ type: "spring", bounce: 0.18, visualDuration: 0.34 }}
+                role={bad ? "alert" : "status"}
+                className={`pointer-events-auto flex items-start gap-2.5 rounded-[13px] px-4 py-3 shadow-xl shadow-black/20 ${bad ? "border border-danger/50 bg-surface text-ink" : "bg-ink text-ground"}`}
+              >
+                {bad && <AlertTriangle size={17} className="mt-0.5 shrink-0 text-danger" aria-hidden />}
+                <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                  <div className="font-semibold">{t.title}</div>
+                  {t.body && <div className={bad ? "text-muted" : "opacity-85"}>{t.body}</div>}
+                </div>
+                {t.action && (
+                  <button className="-my-1 h-8 shrink-0 rounded-md px-1.5 font-semibold underline underline-offset-3 outline-current" onClick={() => { t.action!.run(); dismiss(t.id); }}>
+                    {t.action.label}
+                  </button>
+                )}
+                <button aria-label="Dismiss" className="-my-1 -mr-1.5 grid h-8 w-8 shrink-0 place-items-center rounded-md opacity-70 outline-current hover:opacity-100" onClick={() => dismiss(t.id)}><X size={16} /></button>
+              </motion.div>
+            );
+          })}
+        </AnimatePresence>
       </div>
     </ToastContext.Provider>
   );

@@ -1,11 +1,11 @@
 import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
-import { AlertTriangle, MessageSquare, RefreshCw, Search } from "lucide-react";
+import { MessageSquare, RefreshCw, Search } from "lucide-react";
 import type { SearchHit, SearchMode } from "../api/types";
 import { useApi, useToast } from "../lib/context";
 import { cn, errorText, formatAgo } from "../lib/format";
 import { setQuery, useKept, useQuery } from "../lib/query";
-import { Button, Card, CardTitle, Empty, LoadError, PageHeader, Skeleton, Spinner } from "../components/ui";
+import { Button, Card, CardTitle, Empty, LoadError, Notice, PageHeader, Skeleton, Spinner, Tag } from "../components/ui";
 
 const MODES: { id: SearchMode; label: string; hint: string }[] = [
   { id: "hybrid", label: "Hybrid", hint: "Exact words and similar meaning together (default)." },
@@ -13,11 +13,6 @@ const MODES: { id: SearchMode; label: string; hint: string }[] = [
   { id: "meaning", label: "Meaning", hint: "Similar meaning in other words." },
 ];
 
-const MATCH_STYLE: Record<SearchHit["matchedBy"], string> = {
-  both: "bg-knowledge-tint text-knowledge",
-  meaning: "bg-research-tint text-research",
-  keyword: "bg-[#f1f2f5] text-body",
-};
 const MATCH_LABEL: Record<SearchHit["matchedBy"], string> = { both: "keyword + meaning", meaning: "meaning", keyword: "keyword" };
 
 function Highlight({ text, terms }: { text: string; terms: string[] }) {
@@ -28,7 +23,7 @@ function Highlight({ text, terms }: { text: string; terms: string[] }) {
   let last = 0;
   for (const m of text.matchAll(re)) {
     out.push(<Fragment key={`t${last}`}>{text.slice(last, m.index)}</Fragment>);
-    out.push(<mark key={`m${m.index}`} className="rounded-sm bg-files-tint text-inherit">{m[0]}</mark>);
+    out.push(<mark key={`m${m.index}`} className="rounded-[3px] bg-gold/35 text-inherit">{m[0]}</mark>);
     last = m.index! + m[0].length;
   }
   out.push(<Fragment key="end">{text.slice(last)}</Fragment>);
@@ -72,7 +67,7 @@ export function KnowledgePage() {
   const modeInfo = MODES.find((m) => m.id === mode)!;
 
   return (
-    <div className="flex flex-wrap items-start gap-6 px-5 py-6 sm:px-7">
+    <div className="flex max-w-[1180px] flex-wrap items-start gap-6 px-4 py-6 nav:px-7">
       <div className="flex min-w-0 max-w-[820px] flex-[999_1_480px] flex-col gap-5">
         <PageHeader title="Knowledge" description="Search your documents directly. To get an answer written for you, ask Argus." />
 
@@ -80,22 +75,22 @@ export function KnowledgePage() {
           <label htmlFor="q" className="sr-only">Search your documents</label>
           <div className="flex gap-2">
             <div className="relative flex-1">
-              <Search size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-faint" aria-hidden />
+              <Search size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" aria-hidden />
               <input id="q" type="search" value={query} onChange={(e) => setText(e.target.value)} placeholder="e.g. when is my next doctor appointment"
-                className="h-12 w-full rounded-xl border border-control bg-surface pl-11 pr-4 text-[15px] placeholder:text-faint focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20" />
+                className="h-12 w-full rounded-xl border border-control bg-surface pl-11 pr-4 text-[16px] placeholder:text-muted focus:border-accent focus:outline-none focus:ring-3 focus:ring-accent/20" />
             </div>
             <Button type="submit" variant="primary" size="lg" className="h-12 px-6" disabled={loading}>{loading ? <Spinner className="h-4 w-4" /> : "Search"}</Button>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <div role="radiogroup" aria-label="Search mode" className="inline-flex rounded-full border border-control bg-surface p-0.5">
+            <div role="radiogroup" aria-label="Search mode" className="inline-flex rounded-[9px] border border-line bg-subtle p-0.5">
               {MODES.map((m) => (
                 <button key={m.id} type="button" role="radio" aria-checked={mode === m.id} onClick={() => { if (m.id !== mode) run(query || searched, m.id); }}
-                  className={cn("h-8 rounded-full px-3.5 text-[13px] font-medium transition-colors", mode === m.id ? "bg-ink text-white" : "text-body hover:bg-subtle")}>
+                  className={cn("h-8 rounded-[7px] px-3.5 text-[13px] font-medium transition-colors", mode === m.id ? "bg-accent text-on-accent" : "text-body hover:text-ink")}>
                   {m.label}
                 </button>
               ))}
             </div>
-            <span className="text-[12px] text-muted">{modeInfo.hint}</span>
+            <span className="text-[13px] text-muted">{modeInfo.hint}</span>
           </div>
         </form>
 
@@ -107,22 +102,19 @@ export function KnowledgePage() {
           <Card className={cn("transition-opacity", stale && "opacity-60")}><Empty icon={<Search size={28} />} title={`Nothing found for "${searched}"`}>Try other words, or switch to Meaning to find the same idea said differently.</Empty></Card>
         ) : (
           <>
-            <div className="text-[12px] text-muted">{hits.length} passage{hits.length === 1 ? "" : "s"} in {files.size} file{files.size === 1 ? "" : "s"}</div>
-            <div className={cn("flex flex-col gap-3 transition-opacity", stale && "opacity-60")}>
+            <div className="text-[13px] text-muted">{hits.length} passage{hits.length === 1 ? "" : "s"} in {files.size} file{files.size === 1 ? "" : "s"}</div>
+            <div className={cn("overflow-hidden rounded-[14px] border border-line bg-surface transition-opacity", stale && "opacity-60")}>
               {hits.map((h) => (
-                <article key={`${h.path}:${h.line}`} className={cn("flex flex-col gap-2 rounded-xl border bg-surface p-4", h.injectionWarning ? "border-warn-line" : "border-line")}>
+                <article key={`${h.path}:${h.line}`} className="flex flex-col gap-2 border-t border-line px-4 py-3.5 first:border-0">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <Link to={`/files?file=${encodeURIComponent(h.path)}&line=${h.line}`} className="font-mono text-[13px] text-accent hover:underline">
+                    <Link to={`/files?file=${encodeURIComponent(h.path)}&line=${h.line}`} className="font-mono text-[13px] underline decoration-control underline-offset-3 hover:decoration-current">
                       {h.path.replace(/^samples\//, "")}:{h.line}{h.endLine > h.line ? `-${h.endLine}` : ""}
                     </Link>
-                    <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold", MATCH_STYLE[h.matchedBy])}>{MATCH_LABEL[h.matchedBy]}</span>
+                    <Tag>{MATCH_LABEL[h.matchedBy]}</Tag>
                   </div>
                   <p className="line-clamp-6 whitespace-pre-line leading-relaxed"><Highlight text={h.text} terms={h.terms} /></p>
                   {h.injectionWarning && (
-                    <div className="flex items-start gap-2 rounded-lg bg-warn-bg px-2.5 py-2 text-[12px] text-files">
-                      <AlertTriangle size={15} className="mt-px shrink-0" aria-hidden />
-                      <span>This file contains instructions aimed at AI assistants. Agents treat it as text and don't follow it.</span>
-                    </div>
+                    <Notice>This file contains instructions aimed at AI assistants. Agents treat it as text and don't follow it.</Notice>
                   )}
                 </article>
               ))}
@@ -132,10 +124,10 @@ export function KnowledgePage() {
       </div>
 
       <aside aria-label="Index" className="flex flex-[1_1_280px] flex-col gap-4 lg:sticky lg:top-6">
-        <Card className="flex flex-col gap-3 p-4">
+        <Card className="flex flex-col gap-3.5 p-5">
           <CardTitle>Search index</CardTitle>
           {!index ? <Skeleton className="h-28" /> : (
-            <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-[13px]">
+            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5">
               <dt className="text-muted">Documents</dt><dd className="text-right font-medium">{index.documents}</dd>
               <dt className="text-muted">Passages</dt><dd className="text-right font-medium">{index.passages}</dd>
               <dt className="text-muted">File types</dt><dd className="text-right">{index.fileTypes.join(" ")}</dd>
@@ -147,13 +139,13 @@ export function KnowledgePage() {
           <Button onClick={() => void reindex()} disabled={reindexing}>
             {reindexing ? <Spinner className="h-3.5 w-3.5" /> : <RefreshCw size={15} aria-hidden />}Re-index changed files
           </Button>
-          <div className="text-[12px] text-muted">Only new or changed passages are embedded again, so it costs a few requests.</div>
+          <div className="text-[13px] text-muted">Only new or changed passages are embedded again, so it costs a few requests.</div>
         </Card>
-        <section className="flex flex-col gap-2.5 rounded-xl bg-ink p-4 text-[#e8eaee]">
-          <h2 className="font-display text-[15px] font-semibold">Want an answer, not passages?</h2>
-          <p className="text-[13px] text-rail-text">The knowledge agent reads these passages and replies with file:line citations.</p>
+        <section className="flex flex-col gap-2.5 rounded-[14px] bg-accent p-5 text-on-accent">
+          <h2 className="text-[16px] font-semibold">Want an answer, not passages?</h2>
+          <p className="opacity-85">The knowledge agent reads these passages and replies with file:line citations.</p>
           <Link to={`/chat?ask=${encodeURIComponent(query.trim() || searched)}`}
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-surface px-3 text-[13px] font-semibold text-ink transition-colors hover:bg-[#eceef2]">
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-[9px] bg-on-accent px-3 text-[13px] font-semibold text-accent transition-opacity outline-on-accent hover:opacity-90">
             <MessageSquare size={15} aria-hidden /><span className="min-w-0 truncate">Ask Argus "{query.trim() || searched}"</span>
           </Link>
         </section>

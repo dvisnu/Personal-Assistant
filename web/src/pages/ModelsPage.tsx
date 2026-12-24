@@ -4,7 +4,7 @@ import type { AgentId, AgentModels, ModelInfo, ModelsState } from "../api/types"
 import { useApi, useToast } from "../lib/context";
 import { cn, errorText, formatAgo, formatWhen } from "../lib/format";
 import { setQuery, useKept, usePoll, useQuery } from "../lib/query";
-import { AGENT_DOT, AGENT_TEXT, Button, Card, CardTitle, Dialog, Field, inputClass, LoadError, PageHeader, Skeleton, Spinner } from "../components/ui";
+import { AgentTile, Button, Card, CardTitle, Dialog, Field, inputClass, LoadError, Notice, PageHeader, Skeleton, Spinner, Tag } from "../components/ui";
 
 interface Draft { agents: Partial<Record<AgentId, string[]>>; embedding?: string }
 const EMPTY: Draft = { agents: {} };
@@ -38,7 +38,7 @@ function ModelSelect({ label, value, models, optional, custom, disabled, onChang
           );
         })}
       </select>
-      <ChevronDown size={15} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-faint" aria-hidden />
+      <ChevronDown size={15} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-muted" aria-hidden />
     </div>
   );
 }
@@ -47,7 +47,7 @@ function CheckResult({ model }: { model: ModelInfo }) {
   if (!model.ready) return <span className="text-muted">Needs a key</span>;
   if (!model.check) return <span className="text-muted">Not tested yet</span>;
   return model.check.ok
-    ? <span className="inline-flex items-center gap-1.5 text-knowledge"><Check size={14} aria-hidden />Works · {formatAgo(model.check.at)}</span>
+    ? <span className="inline-flex items-center gap-1.5 text-ok"><Check size={14} aria-hidden />Works · {formatAgo(model.check.at)}</span>
     : <span className="flex items-start gap-1.5 text-danger"><AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden /><span className="min-w-0 break-words">{model.check.detail}</span></span>;
 }
 
@@ -83,13 +83,13 @@ function AwsCard({ state, onState }: { state: ModelsState; onState: (s: ModelsSt
   return (
     <Card className="flex flex-col gap-4 p-5" aria-label="AWS Bedrock">
       <div className="flex flex-wrap items-center gap-3">
-        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-ground text-body"><Cloud size={22} aria-hidden /></span>
+        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-rail text-body"><Cloud size={22} aria-hidden /></span>
         <div className="min-w-0 flex-[1_1_260px]">
           <div className="flex flex-wrap items-center gap-2">
             <CardTitle>AWS Bedrock</CardTitle>
-            <span role="status" className={cn("rounded-full px-2 py-0.5 text-[12px] font-medium", connected ? "bg-knowledge-tint text-knowledge" : "bg-ground text-muted")}>{connected ? "Connected" : "Not connected"}</span>
+            <Tag role="status" tone={connected ? "ok" : "plain"}>{connected ? "Connected" : "Not connected"}</Tag>
           </div>
-          <p className="text-[13px] text-muted">
+          <p className="text-muted">
             {connected ? <>Region: {regions.find((r) => r.id === current)?.name ?? current}. AWS bills you for what the agents use.</>
               : <>One key for the eight AWS chat models and Cohere's embeddings. Paid: AWS bills you for what the agents use.</>}
           </p>
@@ -101,10 +101,10 @@ function AwsCard({ state, onState }: { state: ModelsState; onState: (s: ModelsSt
       </div>
 
       {open && (
-        <form className="flex flex-col gap-3 rounded-lg border border-line-soft bg-subtle p-4" onSubmit={(e) => { e.preventDefault(); void act("connect", () => api.models.connectAws(key, region), "AWS Bedrock is connected"); }}>
+        <form className="flex flex-col gap-3 rounded-lg border border-line bg-subtle p-4" onSubmit={(e) => { e.preventDefault(); void act("connect", () => api.models.connectAws(key, region), "AWS Bedrock is connected"); }}>
           <div className="flex flex-wrap gap-3">
             <div className="min-w-0 flex-[3_1_280px]">
-              <Field id="aws-key" label="Bedrock API key" hint={connected ? "Leave empty to keep the key you have." : <>Get one from <a className="inline-flex items-center gap-1 font-medium text-accent underline" href="https://console.aws.amazon.com/bedrock/home#/api-keys" target="_blank" rel="noreferrer">AWS, under API keys<ExternalLink size={12} aria-hidden /></a>. It's stored only on this PC, with your other keys.</>}>
+              <Field id="aws-key" label="Bedrock API key" hint={connected ? "Leave empty to keep the key you have." : <>Get one from <a className="inline-flex items-center gap-1 font-medium underline underline-offset-3" href="https://console.aws.amazon.com/bedrock/home#/api-keys" target="_blank" rel="noreferrer">AWS, under API keys<ExternalLink size={12} aria-hidden /></a>. It's stored only on this PC, with your other keys.</>}>
                 <input id="aws-key" type="password" autoComplete="off" spellCheck={false} className={inputClass} value={key} disabled={!!busy} onChange={(e) => setKey(e.target.value)} />
               </Field>
             </div>
@@ -116,15 +116,15 @@ function AwsCard({ state, onState }: { state: ModelsState; onState: (s: ModelsSt
               </Field>
             </div>
           </div>
-          {error && <div role="alert" className="break-words rounded-lg border border-warn-line bg-warn-bg px-3.5 py-2.5 text-[13px]">{error}</div>}
+          {error && <Notice role="alert">{error}</Notice>}
           <div className="flex flex-wrap items-center gap-2">
             <Button type="submit" variant="primary" disabled={!!busy || (!connected && !key.trim())}>{busy === "connect" && <Spinner />}{busy === "connect" ? "Checking every model…" : connected ? "Check and save" : "Connect"}</Button>
             {connected && <Button disabled={!!busy} onClick={() => { setKey(""); setEditing(false); setError(null); }}>Cancel</Button>}
-            <span className="text-[12px] text-muted">Sends "Say hi" to each AWS model first. That costs far less than a cent.</span>
+            <span className="text-[13px] text-muted">Sends "Say hi" to each AWS model first. That costs far less than a cent.</span>
           </div>
         </form>
       )}
-      {!open && error && <div role="alert" className="break-words rounded-lg border border-warn-line bg-warn-bg px-3.5 py-2.5 text-[13px]">{error}</div>}
+      {!open && error && <Notice role="alert">{error}</Notice>}
 
       <Dialog
         open={confirming} onClose={() => setConfirming(false)} title="Remove the AWS key?"
@@ -146,27 +146,27 @@ function CostsCard({ version }: { version: unknown }) {
   const { api } = useApi();
   const { data: costs, error, reload } = useQuery("models.costs", () => api.models.costs(), { version });
   usePoll(reload, 10_000); // chats running meanwhile add to it
-  const cell = "border-t border-line-soft px-3.5 py-3";
-  const head = "border-t border-line bg-subtle px-3.5 py-2.5 font-semibold";
+  const cell = "border-t border-line px-3.5 py-3";
+  const head = "border-t border-line bg-subtle px-3.5 py-2.5 font-medium";
   const tokens = "hidden sm:table-cell"; // on a phone only the cost has to fit
   if (!costs) return error ? <LoadError title="Couldn't load the AWS costs" error={error} onRetry={() => void reload()} /> : <Skeleton className="h-40" />;
   return (
-    <section aria-label="AWS costs" className="overflow-x-auto rounded-xl border border-line bg-surface">
+    <section aria-label="AWS costs" className="overflow-x-auto rounded-[14px] border border-line bg-surface">
       <div className="flex flex-wrap items-start justify-between gap-3 px-5 py-4">
         <div className="min-w-0 flex-[1_1_320px]">
           <CardTitle>AWS costs, all time</CardTitle>
-          <p className="text-[13px] text-muted">The tokens AWS counted for each finished call, times AWS's list price, before tax and credits. Deleting a chat doesn't change it.</p>
+          <p className="text-muted">The tokens AWS counted for each finished call, times AWS's list price, before tax and credits. Deleting a chat doesn't change it.</p>
         </div>
         <div className="text-right">
-          <div className="text-[24px] font-semibold leading-tight tabular-nums">{spent(costs.total)}</div>
-          {costs.since && <div className="text-[12px] text-muted">since {formatWhen(costs.since)}</div>}
+          <div className="text-[26px] font-semibold leading-tight tracking-[-0.02em]">{spent(costs.total)}</div>
+          {costs.since && <div className="text-[13px] text-muted">since {formatWhen(costs.since)}</div>}
         </div>
       </div>
-      {error && <div role="alert" className="px-5 pb-3 text-[12px] text-danger">Couldn't refresh: {error}</div>}
-      {costs.models.length === 0 ? <p className="border-t border-line-soft px-5 py-4 text-[13px] text-muted">No AWS calls yet.</p> : (
-        <table className="w-full border-separate border-spacing-0 text-[13px] tabular-nums">
+      {error && <div role="alert" className="px-5 pb-3 text-[13px] text-danger">Couldn't refresh: {error}</div>}
+      {costs.models.length === 0 ? <p className="border-t border-line px-5 py-4 text-[13px] text-muted">No AWS calls yet.</p> : (
+        <table className="w-full border-separate border-spacing-0">
           <thead>
-            <tr className="text-right text-[12px] text-muted">
+            <tr className="text-right text-[13px] text-muted">
               <th scope="col" className={cn(head, "pl-5 text-left")}>Model</th>
               <th scope="col" className={head}>Calls</th>
               <th scope="col" className={cn(head, tokens)}>Tokens read</th>
@@ -196,7 +196,7 @@ function CostsCard({ version }: { version: unknown }) {
           </tfoot>
         </table>
       )}
-      {costs.unpriced > 0 && <p className="border-t border-line-soft px-5 py-3 text-[12px] text-files">{costs.unpriced === 1 ? "1 call isn't" : `${whole(costs.unpriced)} calls aren't`} in the total: AWS didn't report the tokens, or the price isn't known.</p>}
+      {costs.unpriced > 0 && <p className="border-t border-line px-5 py-3 text-[13px] text-gold">{costs.unpriced === 1 ? "1 call isn't" : `${whole(costs.unpriced)} calls aren't`} in the total: AWS didn't report the tokens, or the price isn't known.</p>}
     </section>
   );
 }
@@ -211,7 +211,7 @@ export function ModelsPage() {
   const [failed, setFailed] = useKept<Record<string, string>>("models.failed", {});
 
   if (error && !state) return <LoadError title="Couldn't load the models" error={error} onRetry={() => void reload()} />;
-  if (!state) return <div className="flex flex-col gap-5 px-5 py-6 sm:px-7"><PageHeader title="Models" /><Skeleton className="h-28" /><Skeleton className="h-96" /></div>;
+  if (!state) return <div className="flex max-w-[1180px] flex-col gap-4.5 px-4 py-6 nav:px-7"><PageHeader title="Models" /><Skeleton className="h-28" /><Skeleton className="h-96" /></div>;
 
   const max = state.maxModels;
   const onState = (s: ModelsState) => setQuery("models", s);
@@ -262,18 +262,18 @@ export function ModelsPage() {
     }
   }
 
-  const cell = "border-b border-line-soft px-3.5 py-3 group-last:border-0";
-  const head = "border-b border-line bg-subtle px-3.5 py-2.5 font-semibold";
+  const cell = "border-b border-line px-3.5 py-3 group-last:border-0";
+  const head = "border-b border-line bg-subtle px-3.5 py-2.5 font-medium";
   return (
-    <div className="flex flex-col gap-5 px-5 py-6 sm:px-7">
+    <div className="flex max-w-[1180px] flex-col gap-4.5 px-4 py-6 nav:px-7">
       <PageHeader title="Models" description="Pick the AI model each agent uses. If it's down, its backups take over in order." />
 
       <AwsCard state={state} onState={onState} />
 
-      <section aria-label="Model per agent" className="overflow-x-auto rounded-xl border border-line bg-surface">
-        <table className="w-full min-w-[820px] border-separate border-spacing-0 text-[13px]">
+      <section aria-label="Model per agent" className="overflow-x-auto rounded-[14px] border border-line bg-surface">
+        <table className="w-full min-w-[820px] border-separate border-spacing-0">
           <thead>
-            <tr className="text-left text-[12px] text-muted">
+            <tr className="text-left text-[13px] text-muted">
               <th scope="col" className={cn(head, "w-[16%]")}>Agent</th>
               {SLOTS.slice(0, max).map((s) => <th key={s} scope="col" className={cn(head, "w-[28%]")}>{s}</th>)}
             </tr>
@@ -286,8 +286,8 @@ export function ModelsPage() {
                 <tr key={a.id} className="group align-top">
                   <th scope="row" className={cn(cell, "text-left font-normal")}>
                     <div className="flex min-h-10 flex-col justify-center">
-                      <div className="flex items-center gap-2"><span className={cn("h-2 w-2 shrink-0 rounded-full", AGENT_DOT[a.id])} aria-hidden /><b className={AGENT_TEXT[a.id]}>{a.name}</b></div>
-                      {dirty && <span className="pl-4 text-[12px] text-files">Not saved</span>}
+                      <div className="flex items-center gap-2.5"><AgentTile agent={a.id} size={28} /><b className="font-semibold capitalize">{a.name}</b></div>
+                      {dirty && <span className="pl-[38px] text-gold">Not saved</span>}
                     </div>
                   </th>
                   {ids.map((id, i) => (
@@ -296,9 +296,9 @@ export function ModelsPage() {
                         label={`${a.name}: ${SLOTS[i].toLowerCase()}`} value={id} models={state.chat} optional={i > 0} custom={a.custom}
                         disabled={busy === "save" || (i > 0 && !ids[i - 1])} onChange={(v) => pick(a, i, v)}
                       />
-                      {i === 0 && failed[a.id] && <div role="alert" className="mt-1.5 break-words text-[12px] text-danger">{failed[a.id]}</div>}
-                      {byId.get(id)?.check?.ok === false && <div className="mt-1.5 text-[12px] text-danger">Didn't answer the last test</div>}
-                      {a.readsYourFiles && byId.get(id)?.privacy && <div className="mt-1.5 text-[12px] text-files">This agent reads your files. {byId.get(id)!.privacy}</div>}
+                      {i === 0 && failed[a.id] && <div role="alert" className="mt-1.5 break-words text-[13px] text-danger">{failed[a.id]}</div>}
+                      {byId.get(id)?.check?.ok === false && <div className="mt-1.5 text-[13px] text-danger">Didn't answer the last test</div>}
+                      {a.readsYourFiles && byId.get(id)?.privacy && <div className="mt-1.5 text-[13px] text-gold">This agent reads your files. {byId.get(id)!.privacy}</div>}
                     </td>
                   ))}
                 </tr>
@@ -311,35 +311,35 @@ export function ModelsPage() {
       <Card className="flex flex-col gap-3 p-5">
         <div>
           <CardTitle>Search by meaning</CardTitle>
-          <p className="text-[13px] text-muted">The embedding model turns your documents into numbers, so the knowledge agent can find text that means the same. After a change, all your documents are sent to the new one once.</p>
+          <p className="text-muted">The embedding model turns your documents into numbers, so the knowledge agent can find text that means the same. After a change, all your documents are sent to the new one once.</p>
         </div>
         <div role="radiogroup" aria-label="Embedding model" className="flex flex-wrap gap-3">
           {state.embeddings.map((m) => (
-            <label key={m.id} className={cn("flex min-w-0 flex-[1_1_260px] items-start gap-3 rounded-lg border p-3.5 text-[13px]", embedding === m.id ? "border-accent bg-accent/5" : "border-line", m.ready ? "cursor-pointer hover:bg-subtle" : "opacity-60")}>
+            <label key={m.id} className={cn("flex min-w-0 flex-[1_1_260px] items-start gap-3 rounded-xl border p-3.5 transition-[border-color,box-shadow] duration-200", embedding === m.id ? "border-accent shadow-[inset_0_0_0_1px_var(--color-accent)]" : "border-line", m.ready ? "cursor-pointer hover:bg-subtle" : "opacity-60")}>
               <input type="radio" name="embedding" className="mt-0.5 h-4 w-4 accent-[var(--color-accent)]" checked={embedding === m.id} disabled={!m.ready || busy === "save"} onChange={() => setDraft({ ...draft, embedding: m.id })} />
               <span className="flex min-w-0 flex-col gap-0.5">
                 <b>{m.name}</b>
                 <span className="text-muted">{m.providerLabel} · {m.price ? `${money(m.price.in)} per 1M tokens` : "Free tier"}</span>
                 <CheckResult model={m} />
-                {m.privacy && <span className="text-[12px] text-muted">{m.privacy}</span>}
+                {m.privacy && <span className="text-[13px] text-muted">{m.privacy}</span>}
               </span>
             </label>
           ))}
         </div>
-        {failed.embedding && <div role="alert" className="break-words text-[12px] text-danger">{failed.embedding}</div>}
+        {failed.embedding && <div role="alert" className="break-words text-[13px] text-danger">{failed.embedding}</div>}
       </Card>
 
-      <section aria-label="All models" className="overflow-x-auto rounded-xl border border-line bg-surface">
+      <section aria-label="All models" className="overflow-x-auto rounded-[14px] border border-line bg-surface">
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
           <div>
             <CardTitle>All models</CardTitle>
-            <p className="text-[13px] text-muted">Prices are for 1 million tokens (about 750,000 words): what the model reads / what it writes. AWS prices are for your region.</p>
+            <p className="text-muted">Prices are for 1 million tokens (about 750,000 words): what the model reads / what it writes. AWS prices are for your region.</p>
           </div>
           <Button disabled={!!busy} onClick={() => void test()}>{busy === "test" ? <Spinner /> : <FlaskConical size={15} aria-hidden />}{busy === "test" ? "Testing…" : "Test models"}</Button>
         </div>
-        <table className="w-full min-w-[760px] table-fixed border-separate border-spacing-0 text-[13px]">
+        <table className="w-full min-w-[760px] table-fixed border-separate border-spacing-0">
           <thead>
-            <tr className="text-left text-[12px] text-muted">
+            <tr className="text-left text-[13px] text-muted">
               <th scope="col" className={cn(head, "w-[24%] border-t pl-5")}>Model</th>
               <th scope="col" className={cn(head, "w-[16%] border-t")}>From</th>
               <th scope="col" className={cn(head, "w-[14%] border-t")}>Price</th>
@@ -364,8 +364,8 @@ export function ModelsPage() {
       <CostsCard version={state} />
 
       {count > 0 && (
-        <div className="sticky bottom-4 z-10 flex animate-rise flex-wrap items-center gap-x-5 gap-y-3 rounded-xl border border-line bg-surface px-5 py-3.5 shadow-lg" role="region" aria-label="Unsaved changes">
-          <span className="text-[13px]" role="status">{busy === "save" ? "Saving. This takes a few seconds…" : <><b>{count === 1 ? "1 change" : `${count} changes`}</b> not saved yet</>}</span>
+        <div className="bottom-bar sticky bottom-4 z-10 flex animate-rise flex-wrap items-center justify-between gap-x-5 gap-y-3 rounded-[14px] border border-line bg-surface px-5 py-3 shadow-xl shadow-black/20" role="region" aria-label="Unsaved changes">
+          <span role="status">{busy === "save" ? "Saving. This takes a few seconds…" : <><b>{count === 1 ? "1 change" : `${count} changes`}</b> not saved yet</>}</span>
           <div className="flex gap-2">
             <Button disabled={busy === "save"} onClick={() => { setDraft(EMPTY); setFailed({}); }}>Discard</Button>
             <Button variant="primary" disabled={!!busy} onClick={() => void save()}>{busy === "save" && <Spinner />}Save</Button>

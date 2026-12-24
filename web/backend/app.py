@@ -144,9 +144,9 @@ class IdBody(BaseModel):
     id: str
 
 
-@app.get("/api/files/tree")
-async def tree():
-    return await run(storage.tree)
+@app.get("/api/files/all")
+async def all_files():
+    return await run(storage.all)
 
 
 @app.get("/api/files/list")

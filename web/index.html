@@ -3,7 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="light" />
+    <meta name="color-scheme" content="light dark" />
+    <!-- Your light or dark choice (src/lib/theme.ts), set before anything is drawn: no white flash. -->
+    <script>
+      try { const t = JSON.parse(localStorage.getItem("argus.theme")); if (t) document.documentElement.dataset.mode = t; } catch {}
+    </script>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <title>Argus</title>
   </head>

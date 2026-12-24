@@ -17,12 +17,6 @@ export interface FileEntry {
   modified: string; // ISO time
 }
 
-export interface FolderNode {
-  path: string; // "" = storage root
-  name: string;
-  children: FolderNode[];
-}
-
 export interface FileContent {
   path: string;
   lines: string[]; // plain text (.docx/.pdf: extracted text)

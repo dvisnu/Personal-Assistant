@@ -1,5 +1,5 @@
 import type {
-  AgentInfo, BudgetLine, CalendarStatus, ChatSummary, DeleteResult, DriveStatus, FileContent, FileEntry, FolderNode,
+  AgentInfo, BudgetLine, CalendarStatus, ChatSummary, DeleteResult, DriveStatus, FileContent, FileEntry,
   AwsCosts, Guard, IndexStatus, LatestRun, Message, ModelsState, RunEvent, SearchHit, SearchMode, Skill, SystemStatus, TrashItem,
 } from "./types";
 
@@ -7,8 +7,8 @@ import type {
 export interface Api {
   status(): Promise<SystemStatus>;
   files: {
-    tree(): Promise<FolderNode>;
-    list(folder: string): Promise<FileEntry[]>;
+    /** Every file and folder, a folder before what's in it. */
+    all(): Promise<FileEntry[]>;
     read(path: string): Promise<FileContent>;
     write(path: string, content: string, mode: "create" | "overwrite"): Promise<{ path: string; previousVersion?: string }>;
     mkdir(path: string): Promise<{ path: string }>;
@@ -138,8 +138,7 @@ const q = (params: Record<string, string>) => new URLSearchParams(params).toStri
 export const liveApi: Api = {
   status: () => call("GET", "/api/status"),
   files: {
-    tree: () => call("GET", "/api/files/tree"),
-    list: (folder) => call("GET", `/api/files/list?${q({ folder })}`),
+    all: () => call("GET", "/api/files/all"),
     read: (path) => call("GET", `/api/files/read?${q({ path })}`),
     write: (path, content, mode) => call("POST", "/api/files/write", { path, content, mode }),
     mkdir: (path) => call("POST", "/api/files/mkdir", { path }),

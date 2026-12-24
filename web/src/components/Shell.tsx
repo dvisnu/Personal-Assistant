@@ -1,11 +1,16 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
-import { Cpu, Folder, Menu, MessageSquare, Plug, Plus, Search, SlidersHorizontal, X } from "lucide-react";
+import { motion } from "motion/react";
+import { Cpu, Folder, Menu, MessageSquare, Monitor, Moon, PanelLeft, Plug, Plus, Search, SlidersHorizontal, Sun, X } from "lucide-react";
 import type { ChatSummary } from "../api/types";
 import { ChatStore, useActivity, type Activity } from "../chat/store";
 import { useApi, useToast } from "../lib/context";
 import { cn, errorText, formatAgo } from "../lib/format";
-import { usePoll } from "../lib/query";
+import { usePoll, useStored } from "../lib/query";
+import { useKeptScroll } from "../lib/scroll";
+import { useTheme, type Theme } from "../lib/theme";
+import { Logo } from "./Logo";
+import { Palette } from "./Palette";
 
 // ---------- chats list, shared by the sidebar and the chat screen ----------
 
@@ -114,40 +119,24 @@ function usePlaces(): Record<string, string> {
 }
 
 /** A scrolling page. Each one keeps its own scroll position, and a new one starts at the top. */
-const scrolled = new Map<string, number>();
-
 export function Page() {
   const { pathname } = useLocation();
   return <PageScroll key={pathname} name={pathname} />;
 }
 
 function PageScroll({ name }: { name: string }) {
-  const box = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    const el = box.current!;
-    el.scrollTop = scrolled.get(name) ?? 0;
-    el.focus({ preventScroll: true }); // so PageDown and the arrow keys scroll it right away
-  }, [name]);
+  const { ref, onScroll } = useKeptScroll<HTMLElement>(name);
+  useEffect(() => ref.current?.focus({ preventScroll: true }), [ref]); // so PageDown and the arrow keys scroll it right away
   return (
-    <main ref={box} tabIndex={-1} onScroll={(e) => { if (e.target === e.currentTarget) scrolled.set(name, e.currentTarget.scrollTop); }}
-      className="min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none [scrollbar-gutter:stable]">
+    <main ref={ref} tabIndex={-1} onScroll={onScroll} className="min-h-0 flex-1 animate-fade overflow-y-auto overscroll-contain outline-none [scrollbar-gutter:stable]">
       <Outlet />
     </main>
   );
 }
 
-// ---------- the eye logo ----------
+// ---------- the menu ----------
 
-export function Logo({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
-      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
-      <circle cx="12" cy="12" r="3" />
-    </svg>
-  );
-}
-
-const NAV = [
+export const NAV = [
   { to: "/chat", label: "Chat", icon: MessageSquare },
   { to: "/files", label: "Files", icon: Folder },
   { to: "/knowledge", label: "Knowledge", icon: Search },
@@ -160,9 +149,9 @@ function ActivityDot({ activity }: { activity?: Activity }) {
   if (!activity) return null;
   const waiting = activity === "waiting";
   return (
-    <span className={cn("ml-auto flex shrink-0 items-center gap-1.5 text-[11px]", waiting ? "text-[#fbbf24]" : "text-[#9ca3af]")}>
-      <span className={cn("h-2 w-2 animate-pulse-dot rounded-full", waiting ? "bg-[#f59e0b]" : "bg-[#60a5fa]")} aria-hidden />
-      <span className={waiting ? undefined : "sr-only"}>{waiting ? "needs you" : "working"}</span>
+    <span className="flex shrink-0 items-center gap-1.5 text-[13px]">
+      <span className={cn("h-2 w-2 animate-pulse-dot rounded-full", waiting ? "bg-gold" : "bg-ok")} aria-hidden />
+      {waiting ? "needs you" : "working"}
     </span>
   );
 }
@@ -172,7 +161,30 @@ const busiest = (all: Record<string, Activity>): Activity | undefined => {
   return list.includes("waiting") ? "waiting" : list[0];
 };
 
-function Sidebar({ places, onNavigate }: { places: Record<string, string>; onNavigate?: () => void }) {
+const THEMES: { id: Theme; label: string; icon: typeof Sun }[] = [
+  { id: "light", label: "Light", icon: Sun }, { id: "dark", label: "Dark", icon: Moon }, { id: "", label: "Same as Windows", icon: Monitor },
+];
+
+function ThemeSwitch() {
+  const { theme, setTheme } = useTheme();
+  return (
+    <div role="radiogroup" aria-label="Colours" className="flex w-fit rounded-lg bg-rail-raised/70 p-0.5">
+      {THEMES.map(({ id, label, icon: Icon }) => (
+        <button key={id} role="radio" aria-checked={theme === id} aria-label={label} title={label} onClick={() => setTheme(id)}
+          className={cn("grid h-7 w-8 place-items-center rounded-md transition-colors", theme === id ? "bg-surface text-ink shadow-sm" : "text-rail-muted hover:text-rail-text")}>
+          <Icon size={15} aria-hidden />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const railButton = "grid h-8 w-8 shrink-0 place-items-center rounded-lg text-rail-muted transition-colors hover:bg-rail-raised hover:text-rail-text";
+
+/** slim: icons only. */
+function Sidebar({ places, slim, onSlim, onSearch, onNavigate }: {
+  places: Record<string, string>; slim?: boolean; onSlim?: () => void; onSearch: () => void; onNavigate?: () => void;
+}) {
   const { status, serverUp } = useApi();
   const { chats, error, store, refresh, newChat } = useChats();
   const activity = useActivity(store);
@@ -180,17 +192,29 @@ function Sidebar({ places, onNavigate }: { places: Record<string, string>; onNav
   const live = serverUp && status.mode === "live" && status.hermes === "connected";
   const [, tick] = useState(0);
   usePoll(() => tick((n) => n + 1), 30_000); // "5 min ago" has to move on
+  const pill = onSlim ? "pill" : "pill-phone"; // both menus can be on the page for a moment
+  const state = live ? "Hermes connected" : status.mode === "demo" ? "Demo mode" : serverUp ? "Hermes offline" : "Server offline";
+  const detail = live ? status.model : status.mode === "demo" ? "Sample data, no models called" : serverUp ? "Start the gateway to chat" : "Run start.cmd again";
 
   return (
-    <div className="flex h-full flex-col gap-6 px-3.5 py-5 text-rail-text">
-      <div className="flex items-center gap-2.5 px-2 text-[#e8eaee]">
-        <Logo className="h-[26px] w-[26px]" />
-        <span className="font-display text-[20px] font-semibold tracking-[-0.01em]">Argus</span>
-      </div>
+    <div className="flex h-full flex-col gap-4.5 px-3 py-4 text-rail-text">
+      {/* on a phone the logo is already in the top bar */}
+      {onSlim && <div className={cn("flex shrink-0 items-center", slim ? "flex-col gap-3" : "h-10 justify-between pl-1")}>
+          <Link to={places["/chat"] ?? "/chat"} onClick={onNavigate} aria-label="Argus" className="rounded-md">
+            {slim ? <Logo className="h-[34px] w-[34px]" /> : <Logo kind="word" className="h-auto w-[118px]" />}
+          </Link>
+          <button aria-label={slim ? "Widen the menu" : "Shrink the menu"} title={slim ? "Widen the menu" : "Shrink the menu"} onClick={onSlim} className={railButton}><PanelLeft size={18} /></button>
+        </div>}
 
-      <nav aria-label="Main" className="flex flex-col gap-0.5">
+      <button onClick={() => { onNavigate?.(); onSearch(); }} aria-label="Search or jump to" title={slim ? "Search or jump to (Ctrl+K)" : undefined}
+        className="flex h-[38px] shrink-0 items-center gap-2.5 overflow-hidden whitespace-nowrap rounded-[10px] border border-rail-text/20 px-2.5 text-rail-muted transition-colors hover:border-rail-text/40 hover:text-rail-text">
+        <Search size={18} className="shrink-0" aria-hidden />{!slim && <><span>Search or jump to</span><kbd className="ml-auto font-sans text-[12px] font-medium">Ctrl K</kbd></>}
+      </button>
+
+      <nav aria-label="Main" className="flex shrink-0 flex-col">
         {NAV.map(({ to, label, icon: Icon }) => {
           const active = section(pathname) === to;
+          const busy = to === "/chat" && !active ? busiest(activity) : undefined;
           // From elsewhere: back to where you were. Already there: to its start (a chat stays open).
           const target = active && to !== "/chat" ? to : places[to] ?? to;
           return (
@@ -199,56 +223,58 @@ function Sidebar({ places, onNavigate }: { places: Record<string, string>; onNav
               to={target}
               onClick={onNavigate}
               aria-current={active ? "page" : undefined}
-              className={cn(
-                "flex h-11 items-center gap-2.5 rounded-lg px-2.5 transition-colors",
-                active ? "bg-rail-raised text-white" : "hover:bg-rail-hover hover:text-white",
-              )}
+              aria-label={slim ? label : undefined}
+              title={slim ? label : undefined}
+              className={cn("group relative flex h-[42px] items-center gap-2.5 whitespace-nowrap rounded-[10px] px-2.5 transition-opacity", active ? "font-semibold" : "opacity-85 hover:opacity-100")}
             >
-              <Icon size={18} strokeWidth={1.8} aria-hidden />
-              {label}
-              {to === "/chat" && !active && <ActivityDot activity={busiest(activity)} />}
+              {active && <motion.span layoutId={pill} className="absolute inset-0 rounded-[10px] bg-rail-raised" transition={{ type: "spring", bounce: 0.2, visualDuration: 0.4 }} aria-hidden />}
+              <Icon size={19} strokeWidth={1.8} className="relative shrink-0 transition-[scale] duration-300 ease-spring group-hover:scale-[1.14]" aria-hidden />
+              {!slim && <span className="relative mr-auto">{label}</span>}
+              {busy && (slim ? <span className={cn("absolute right-1.5 top-1.5 h-2 w-2 animate-pulse-dot rounded-full", busy === "waiting" ? "bg-gold" : "bg-ok")} aria-hidden /> : <span className="relative"><ActivityDot activity={busy} /></span>)}
             </Link>
           );
         })}
       </nav>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-1">
-        <div className="flex items-center justify-between px-2.5 pb-1">
-          <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#9ca3af]">Recent chats</span>
-          <button aria-label="New chat" onClick={() => { void newChat(); onNavigate?.(); }} className="grid h-7 w-7 place-items-center rounded-md hover:bg-rail-hover hover:text-white">
-            <Plus size={16} />
-          </button>
+      {slim ? (
+        <button aria-label="New chat" title="New chat" onClick={() => void newChat()} className={cn(railButton, "mx-auto h-[38px] w-[38px]")}><Plus size={18} /></button>
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col gap-1">
+          <div className="flex items-center justify-between pl-2.5">
+            <h2 className="text-[13px] font-semibold text-rail-muted">Recent chats</h2>
+            <button aria-label="New chat" title="New chat" onClick={() => { void newChat(); onNavigate?.(); }} className={railButton}><Plus size={17} /></button>
+          </div>
+          <div className="-mx-1 flex min-h-0 flex-col gap-0.5 overflow-y-auto overscroll-contain px-1">
+            {error && !chats?.length && (
+              <div className="px-2.5 text-[13px] text-rail-muted">
+                Couldn't load your chats. <button className="text-rail-text underline underline-offset-2" onClick={() => void refresh()}>Try again</button>
+              </div>
+            )}
+            {chats?.map((c) => {
+              const active = pathname === `/chat/${c.id}`;
+              return (
+                <Link
+                  key={c.id}
+                  to={`/chat/${c.id}`}
+                  onClick={onNavigate}
+                  aria-current={active ? "page" : undefined}
+                  className={cn("shrink-0 rounded-[9px] px-2.5 py-1.5 transition-colors", active ? "bg-rail-raised" : "hover:bg-rail-raised/60")}
+                >
+                  <div className="truncate">{c.title}</div>
+                  <div className="text-[13px] text-rail-muted">{activity[c.id] ? <ActivityDot activity={activity[c.id]} /> : formatAgo(c.updated)}</div>
+                </Link>
+              );
+            })}
+          </div>
         </div>
-        <div className="-mx-1 flex min-h-0 flex-col gap-0.5 overflow-y-auto overscroll-contain px-1 [scrollbar-color:#3a3f4b_transparent]">
-          {error && !chats?.length && (
-            <div className="px-2.5 text-[12px] text-[#9ca3af]">
-              Couldn't load your chats. <button className="text-white underline underline-offset-2" onClick={() => void refresh()}>Try again</button>
-            </div>
-          )}
-          {chats?.map((c) => {
-            const active = pathname === `/chat/${c.id}`;
-            return (
-              <Link
-                key={c.id}
-                to={`/chat/${c.id}`}
-                onClick={onNavigate}
-                aria-current={active ? "page" : undefined}
-                className={cn("group shrink-0 rounded-lg px-2.5 py-2 text-[13px] transition-colors", active ? "bg-[#1e2128] text-white" : "hover:bg-rail-hover hover:text-white")}
-              >
-                <div className="truncate">{c.title}</div>
-                <div className="flex items-center text-[11px] text-[#9ca3af]">{formatAgo(c.updated)}<ActivityDot activity={activity[c.id]} /></div>
-              </Link>
-            );
-          })}
-        </div>
-      </div>
+      )}
 
-      <div className="flex flex-col gap-1.5 border-t border-rail-line px-2.5 pt-3.5 text-[12px] text-[#9ca3af]">
-        <div className="flex items-center gap-2">
-          <span className={cn("h-2 w-2 rounded-full", live ? "bg-ok" : "bg-[#f59e0b]")} aria-hidden />
-          <span className="text-[#e8eaee]">{live ? "Hermes connected" : status.mode === "demo" ? "Demo mode" : serverUp ? "Hermes offline" : "Server offline"}</span>
+      <div className={cn("mt-auto flex shrink-0 flex-col gap-3 border-t border-rail-text/15 pt-3 text-[13px]", slim ? "items-center" : "pl-2.5")}>
+        <div className="flex min-w-0 items-start gap-2.5" title={slim ? `${state}. ${detail}` : undefined}>
+          <span className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", live ? "bg-ok" : "bg-gold")} aria-hidden />
+          {slim ? <span className="sr-only">{state}</span> : <div className="min-w-0"><div>{state}</div><div className="line-clamp-2 text-rail-muted" title={detail}>{detail}</div></div>}
         </div>
-        <div>{live ? status.model : status.mode === "demo" ? "Sample data, no models called" : serverUp ? "Start the gateway to chat" : "Start web/server.py again"}</div>
+        {!slim && <div className="-ml-1"><ThemeSwitch /></div>}
       </div>
     </div>
   );
@@ -273,6 +299,8 @@ export function Shell() {
 /** The window itself never scrolls: the menu, the page and the trace each scroll on their own. */
 function Frame() {
   const [open, setOpen] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [slim, setSlim] = useStored("argus.slim", false);
   const { status } = useApi();
   const { store } = useChats();
   const waiting = busiest(useActivity(store)) === "waiting";
@@ -280,40 +308,47 @@ function Frame() {
   const { pathname } = useLocation();
   useEffect(() => setOpen(false), [pathname]);
   useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") {
+        e.preventDefault(); // the browser would go to its address bar
+        if (!document.querySelector("dialog:modal")) setSearching(true);
+      } else if (e.key === "Escape") setOpen(false);
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, []);
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden lg:flex-row">
+    <div className="flex h-dvh flex-col overflow-hidden nav:flex-row">
       {/* phone / tablet top bar */}
-      <div className="z-30 flex h-14 shrink-0 items-center justify-between bg-rail px-3 text-white lg:hidden">
-        <div className="flex items-center gap-2 px-1"><Logo className="h-6 w-6" /><span className="font-display text-[18px] font-semibold">Argus</span></div>
-        <button aria-label={open ? "Close menu" : waiting ? "Open menu, Argus needs your approval" : "Open menu"} aria-expanded={open} onClick={() => setOpen((o) => !o)} className="relative grid h-11 w-11 place-items-center rounded-lg hover:bg-rail-hover">
-          {open ? <X size={20} /> : <Menu size={20} />}
-          {waiting && !open && <span className="absolute right-2 top-2 h-2.5 w-2.5 animate-pulse-dot rounded-full bg-[#f59e0b]" aria-hidden />}
+      <div className="z-30 flex h-14 shrink-0 items-center gap-1 bg-rail px-3 text-rail-text nav:hidden">
+        <Logo kind="word" className="mr-auto h-auto w-[104px]" />
+        <button aria-label="Search or jump to" onClick={() => { setOpen(false); setSearching(true); }} className="grid h-11 w-11 place-items-center rounded-lg hover:bg-rail-raised"><Search size={20} /></button>
+        <button aria-label={open ? "Close menu" : waiting ? "Open menu, Argus needs your approval" : "Open menu"} aria-expanded={open} onClick={() => setOpen((o) => !o)} className="relative grid h-11 w-11 place-items-center rounded-lg hover:bg-rail-raised">
+          {open ? <X size={21} /> : <Menu size={21} />}
+          {waiting && !open && <span className="absolute right-2 top-2 h-2.5 w-2.5 animate-pulse-dot rounded-full bg-gold" aria-hidden />}
         </button>
       </div>
-      {open && (
-        <div className="fixed inset-0 top-14 z-20 animate-fade bg-rail lg:hidden">
-          <Sidebar places={places} onNavigate={() => setOpen(false)} />
+      <div inert={!open} className={cn("fixed inset-0 top-14 z-20 transition-[visibility] duration-300 nav:hidden", open ? "visible" : "invisible")}>
+        <div onClick={() => setOpen(false)} className={cn("absolute inset-0 bg-black/50 transition-opacity duration-300", !open && "opacity-0")} />
+        <div className={cn("relative h-full w-[min(300px,84vw)] bg-rail transition-[translate] duration-400 ease-spring", !open && "-translate-x-[102%]")}>
+          <Sidebar places={places} onSearch={() => setSearching(true)} onNavigate={() => setOpen(false)} />
         </div>
-      )}
+      </div>
 
-      <aside className="hidden w-[248px] shrink-0 bg-rail lg:block">
-        <Sidebar places={places} />
+      <aside className={cn("hidden shrink-0 overflow-hidden border-r border-rail-text/12 bg-rail transition-[width] duration-400 ease-spring nav:block", slim ? "w-[62px]" : "w-[236px]")}>
+        <div className={cn("h-full", slim ? "w-[61px]" : "w-[235px]")}><Sidebar places={places} slim={slim} onSlim={() => setSlim(!slim)} onSearch={() => setSearching(true)} /></div>
       </aside>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {status.mode === "demo" && (
-          <div className="shrink-0 border-b border-warn-line bg-warn-bg px-4 py-2 text-center text-[12px] text-files">
+          <div className="shrink-0 border-b border-warn-line bg-warn-bg px-4 py-1.5 text-center text-[13px]">
             <b>Demo mode:</b> the backend isn't running, so this uses a copy of your sample files and nothing on disk changes.
           </div>
         )}
         <Outlet />
       </div>
+      <Palette open={searching} onClose={() => setSearching(false)} />
     </div>
   );
 }

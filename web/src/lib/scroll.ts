@@ -56,8 +56,7 @@ export function useFollowEnd({ ready = true, start = null, onLeave }: { ready?: 
     following.current = true;
     const el = box.current;
     if (!el) return;
-    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    el.scrollTo({ top: el.scrollHeight, behavior: smooth && !calm ? "smooth" : "auto" });
+    el.scrollTo({ top: el.scrollHeight, behavior: smooth && !calm() ? "smooth" : "auto" });
   }, []);
 
   return { box, content, atEnd, toEnd };
@@ -72,3 +71,16 @@ export function useMounted() {
   }, []);
   return mounted;
 }
+
+/** A scroll area that is where you left it when you come back. A new one starts at the top. */
+const tops = new Map<string, number>();
+export function useKeptScroll<E extends HTMLElement>(name: string) {
+  const box = useRef<E>(null);
+  useLayoutEffect(() => { if (box.current) box.current.scrollTop = tops.get(name) ?? 0; }, [name]);
+  const onScroll = useCallback((e: { target: EventTarget; currentTarget: E }) => {
+    if (e.target === e.currentTarget) tops.set(name, e.currentTarget.scrollTop);
+  }, [name]);
+  return { ref: box, onScroll };
+}
+
+export const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;

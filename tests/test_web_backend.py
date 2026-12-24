@@ -31,6 +31,23 @@ class StorageTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_all_lists_everything_but_hidden_things(self):
+        (self.root / "notes" / "trips").mkdir()
+        (self.root / "notes" / "trips" / "b.txt").write_text("x", encoding="utf-8")
+        (self.root / "z.md").write_text("z", encoding="utf-8")
+        self.s.delete("z.md")  # .trash exists now, and must not show
+        (self.root / "c.pdf").write_bytes(b"%PDF")
+        got = [(e["path"], e["type"], e["size"]) for e in self.s.all()]
+        self.assertEqual(got, [("notes", "folder", 2), ("notes/trips", "folder", 1), ("notes/trips/b.txt", "file", 1),
+                               ("notes/a.md", "file", 7), ("c.pdf", "file", 4)])
+
+    def test_all_does_not_follow_a_link_in_circles(self):
+        import subprocess
+        made = subprocess.run(["cmd", "/c", "mklink", "/J", str(self.root / "notes" / "loop"), str(self.root)], capture_output=True)
+        if made.returncode:
+            self.skipTest("can't make a junction here")
+        self.assertEqual([e["path"] for e in self.s.all()], ["notes", "notes/loop", "notes/a.md"])
+
     def test_delete_then_restore_puts_it_back(self):
         self.s.delete("notes/a.md")
         self.assertFalse((self.root / "notes/a.md").exists())

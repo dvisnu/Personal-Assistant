@@ -4,15 +4,15 @@ import type { CalendarStatus, DriveStatus } from "../api/types";
 import { useApi, useToast } from "../lib/context";
 import { cn, errorText } from "../lib/format";
 import { setQuery, useKept, usePoll, useQuery } from "../lib/query";
-import { Button, Card, CardTitle, Dialog, LoadError, PageHeader, Skeleton, Spinner } from "../components/ui";
+import { Button, Card, CardTitle, Dialog, LoadError, Notice, PageHeader, Skeleton, Spinner, Tag } from "../components/ui";
 
-const PILL: Record<DriveStatus["state"] | CalendarStatus["state"], [string, string]> = {
-  setup: ["Not connected", "bg-ground text-muted"],
-  ready: ["Not connected", "bg-ground text-muted"],
-  waiting: ["Waiting for you", "bg-warn-bg text-files"],
-  folders: ["Creating folders", "bg-warn-bg text-files"],
-  checking: ["Checking", "bg-warn-bg text-files"],
-  connected: ["Connected", "bg-knowledge-tint text-knowledge"],
+const PILL: Record<DriveStatus["state"] | CalendarStatus["state"], [string, "plain" | "ok" | "warn"]> = {
+  setup: ["Not connected", "plain"],
+  ready: ["Not connected", "plain"],
+  waiting: ["Waiting for you", "warn"],
+  folders: ["Creating folders", "warn"],
+  checking: ["Checking", "warn"],
+  connected: ["Connected", "ok"],
 };
 
 interface GoogleApp { app: "calendar" | "gmail"; name: string; icon: LucideIcon; agent: string; about: string; trying: string }
@@ -28,7 +28,7 @@ const GMAIL: GoogleApp = {
 
 export function ConnectionsPage() {
   return (
-    <div className="flex flex-col gap-5 px-5 py-6 sm:px-7">
+    <div className="flex flex-col gap-4.5 px-4 py-6 nav:px-7">
       <PageHeader title="Connections" description="Accounts Argus can work with. You sign in on the service's own page; Argus never sees your password." />
       <DriveCard />
       <GoogleCard {...CALENDAR} />
@@ -63,7 +63,7 @@ function Waiting({ url }: { url: string | null }) {
   return (
     <div className="flex items-center gap-2.5 text-[13px]">
       <Spinner /><span>Finish signing in on the Google tab. This page updates by itself.
-        {url && <> No tab? <a className="font-medium text-accent underline" href={url} target="_blank" rel="noreferrer">Open the sign-in page</a>.</>}</span>
+        {url && <> No tab? <a className="font-medium underline underline-offset-3" href={url} target="_blank" rel="noreferrer">Open the sign-in page</a>.</>}</span>
     </div>
   );
 }
@@ -111,13 +111,13 @@ function DriveCard() {
   return (
     <Card className="flex max-w-3xl flex-col gap-4 p-5" aria-label="Google Drive">
       <div className="flex flex-wrap items-center gap-3">
-        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-ground text-body"><HardDrive size={22} aria-hidden /></span>
+        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-rail text-body"><HardDrive size={22} aria-hidden /></span>
         <div className="min-w-0 flex-[1_1_220px]">
           <div className="flex flex-wrap items-center gap-2">
             <CardTitle>Google Drive</CardTitle>
-            <span role="status" className={cn("rounded-full px-2 py-0.5 text-[12px] font-medium", pillStyle)}>{pill}</span>
+            <Tag role="status" tone={pillStyle}>{pill}</Tag>
           </div>
-          <p className="text-[13px] text-muted">Find and read your files, and save, edit or organise them. Argus reads without asking, and asks before every change.</p>
+          <p className="text-muted">Find and read your files, and save, edit or organise them. Argus reads without asking, and asks before every change.</p>
         </div>
         {drive.state === "ready" && (
           <Button variant="primary" size="lg" disabled={!!busy || !drive.guardReady} onClick={signIn}>
@@ -129,21 +129,18 @@ function DriveCard() {
       </div>
 
       {drive.error && (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warn-line bg-warn-bg px-3.5 py-2.5 text-[13px]">
-          <span className="min-w-0 flex-1 break-words">{drive.error}</span>
-        </div>
+        <Notice role="alert">{drive.error}</Notice>
       )}
       {!drive.guardReady && (
-        <div className="flex gap-2.5 rounded-lg border border-warn-line bg-warn-bg px-3.5 py-2.5 text-[13px]">
-          <ShieldAlert size={18} className="mt-0.5 shrink-0 text-files" aria-hidden />
-          <span>{connected
+        <Notice icon={ShieldAlert}>
+          {connected
             ? "The Drive safety guard isn't running, so Argus's terminal could change your Drive without asking. Restart Hermes, or disconnect."
-            : "Sign-in is locked until the Drive safety guard is running. Run scripts/deploy.py, then restart Hermes."}</span>
-        </div>
+            : "Sign-in is locked until the Drive safety guard is running. Run scripts/deploy.py, then restart Hermes."}
+        </Notice>
       )}
 
       {drive.state === "setup" && (
-        <div className="flex flex-col gap-3 rounded-lg border border-line-soft bg-subtle p-4 text-[13px]">
+        <div className="flex flex-col gap-3 rounded-lg border border-line bg-subtle p-4 text-[13px]">
           <div><b>One-time setup.</b> <span className="text-muted">Google asks every app to register once. After this, connecting is one button.</span></div>
           <ol className="flex list-decimal flex-col gap-2.5 pl-5">
             <li>
@@ -165,7 +162,7 @@ function DriveCard() {
                     if (file) void act("register", "That file didn't work", () => api.drive.register(file));
                   }}
                 />
-                <Button variant="dark" disabled={!!busy} onClick={() => picker.current?.click()}>
+                <Button variant="primary" disabled={!!busy} onClick={() => picker.current?.click()}>
                   {busy === "register" ? <Spinner /> : <Upload size={15} aria-hidden />}{busy === "register" ? "Setting up…" : "Choose file"}
                 </Button>
               </div>
@@ -177,13 +174,13 @@ function DriveCard() {
       {drive.state === "waiting" && <Waiting url={drive.url} />}
       {drive.state === "folders" && <div className="flex items-center gap-2.5 text-[13px]"><Spinner />Signed in. Creating your Argus folders…</div>}
 
-      <div className="flex flex-col gap-2 border-t border-line-soft pt-4">
+      <div className="flex flex-col gap-2 border-t border-line pt-4">
         <h3 className="text-[13px] font-semibold">{connected ? "Folders in your Drive" : "Connecting creates these folders in your Drive"}</h3>
         <ul className="flex flex-col gap-1.5 text-[13px]">
           {drive.folders.map((f) => (
             <li key={f.name} className={cn("flex flex-wrap items-center gap-x-2", !f.root && "pl-6")}>
               <span className="inline-flex items-center gap-1.5 font-medium">
-                {f.url ? <Check size={14} className="text-knowledge-solid" aria-label="created" /> : <Folder size={14} className="text-faint" aria-hidden />}
+                {f.url ? <Check size={14} className="text-ok" aria-label="created" /> : <Folder size={14} className="text-muted" aria-hidden />}
                 {f.url ? <a href={f.url} target="_blank" rel="noreferrer" className="underline decoration-control underline-offset-2 hover:decoration-current">{f.name}</a> : f.name}
               </span>
               <span className="text-muted">{f.purpose}</span>
@@ -191,9 +188,9 @@ function DriveCard() {
           ))}
         </ul>
         {connected && !drive.foldersReady && (
-          <div><Button variant="dark" disabled={!!busy} onClick={() => void act("folders", "Couldn't create the folders", () => api.drive.makeFolders())}>{busy === "folders" && <Spinner />}Create missing folders</Button></div>
+          <div><Button variant="primary" disabled={!!busy} onClick={() => void act("folders", "Couldn't create the folders", () => api.drive.makeFolders())}>{busy === "folders" && <Spinner />}Create missing folders</Button></div>
         )}
-        {drive.notice && <p className="text-[12px] text-muted">{drive.notice}</p>}
+        {drive.notice && <p className="text-[13px] text-muted">{drive.notice}</p>}
       </div>
 
       <Dialog
@@ -240,13 +237,13 @@ function GoogleCard({ app, name: title, icon: Icon, agent, about, trying }: Goog
   return (
     <Card className="flex max-w-3xl flex-col gap-4 p-5" aria-label={title}>
       <div className="flex flex-wrap items-center gap-3">
-        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-ground text-body"><Icon size={22} aria-hidden /></span>
+        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-rail text-body"><Icon size={22} aria-hidden /></span>
         <div className="min-w-0 flex-[1_1_220px]">
           <div className="flex flex-wrap items-center gap-2">
             <CardTitle>{title}</CardTitle>
-            <span role="status" className={cn("rounded-full px-2 py-0.5 text-[12px] font-medium", pillStyle)}>{pill}</span>
+            <Tag role="status" tone={pillStyle}>{pill}</Tag>
           </div>
-          <p className="text-[13px] text-muted">{about}</p>
+          <p className="text-muted">{about}</p>
         </div>
         {status.state === "ready" && (
           <Button variant="primary" size="lg" disabled={!!busy || !status.guardReady} onClick={() => {
@@ -260,14 +257,13 @@ function GoogleCard({ app, name: title, icon: Icon, agent, about, trying }: Goog
         {connected && <Button variant="danger" disabled={!!busy} onClick={() => setConfirming(true)}>Disconnect</Button>}
       </div>
 
-      {status.error && <div role="alert" className="break-words rounded-lg border border-warn-line bg-warn-bg px-3.5 py-2.5 text-[13px]">{status.error}</div>}
+      {status.error && <Notice role="alert">{status.error}</Notice>}
       {!status.guardReady && (
-        <div className="flex gap-2.5 rounded-lg border border-warn-line bg-warn-bg px-3.5 py-2.5 text-[13px]">
-          <ShieldAlert size={18} className="mt-0.5 shrink-0 text-files" aria-hidden />
-          <span>{connected
+        <Notice icon={ShieldAlert}>
+          {connected
             ? `The ${agent} safety guard isn't running, so changes could happen without asking. Restart Hermes, or disconnect.`
-            : `Sign-in is locked until the ${agent} agent is running in Hermes. Run scripts/deploy.py, then restart Hermes.`}</span>
-        </div>
+            : `Sign-in is locked until the ${agent} agent is running in Hermes. Run scripts/deploy.py, then restart Hermes.`}
+        </Notice>
       )}
       {status.state === "setup" && <p className="text-[13px] text-muted">First do the one-time setup under Google Drive above. It counts for all of them.</p>}
       {status.state === "ready" && <p className="text-[13px] text-muted">Google asks you to sign in again and lists what Argus may do. Tick every box, also the ones for apps you connected before: they all share one sign-in.</p>}

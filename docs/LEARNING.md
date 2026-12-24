@@ -1132,3 +1132,28 @@ The audit log was empty.
   `tasks`, and ignores it anywhere else without a word. Claude wrote it correctly anyway; Gemini copied our example. The helper then ran
   as a second Argus, without the specialist's limits. Now the examples are right, and `argus-guard/routing.py` refuses the wrong form.
 - **Silent is worse than broken.** That run still gave a weather answer that looked fine. Only the list of tools it used showed the problem.
+
+## Lesson 25: A new look (`web/src/`)
+
+- **Name colours by their job.** No screen says "dark grey". It says `ink` (text), `surface` (a card), `line` (a border). All of them
+  are in one place, `index.css`. These names are called **design tokens**: change one line there and the whole app follows.
+- **Light and dark are one list.** CSS has `light-dark(#fff, #1b1f21)`: the first colour by day, the second by night. The browser picks,
+  so no screen contains a line about dark mode. `index.html` sets your choice before the first paint, or the page would flash white.
+- **Can you still read it?** Light grey on white looks elegant and is hard to read. **Contrast** is a number for that, and 4.5 is the
+  usual minimum for text. We calculated it for the pairs of colours we use, in light and dark, instead of trusting our eyes.
+- **Movement should explain.** A tab's highlight slides to the tab you picked, so you see what changed. We use a **spring** (`motion`),
+  which can be turned around halfway without a jump. If Windows is set to show no animations, they stay off.
+- **Ask once for the whole list.** The old Files page asked the server again for every folder. Now `/api/files/all` sends every name in one
+  answer, and opening a folder needs no waiting. Only the text of a file is still fetched when you open it.
+- **A folder can contain itself.** Windows has links that look like folders. One that points to its own parent sends a simple program
+  round in circles for ever. `Storage.all()` shows a link but doesn't walk into it, and a test makes such a link to prove it.
+- **A tree is more than indented rows.** The arrow keys, F2 and Delete work as in VS Code, and a screen reader hears "folder, open, level 2".
+  The web has agreed names for this (`role="tree"`), so we didn't have to invent any.
+- **Copy the text, not the picture of it.** The copy button takes the words the agent wrote, not what's on the screen. So a list
+  stays a list when you paste it.
+- **Undo beats "are you sure?".** Moving or renaming a file happens straight away and offers Undo. Questions are kept for
+  deleting, and for saving a Word file, which can lose its layout.
+- **Measure the space, not the screen.** The Agents page changes its layout by the room it really has (a **container query**). The same
+  window has more room when you shrink the menu, and the page uses it.
+- **A test can cheat too.** Our test counted any answer as "passed", also an error message. It went unnoticed until a slow page made some checks
+  fail and others, which should have failed as well, pass. Now only a real `true` counts. All the checks then passed again.

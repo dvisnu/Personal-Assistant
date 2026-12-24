@@ -9,7 +9,7 @@ import { applyToReply } from "./reduce";
 import { SOULS } from "./souls";
 import type {
   AgentId, AgentInfo, ApprovalRequest, AssistantMessage, BudgetLine, ChatSummary, DriveStatus, Citation,
-  FileContent, FileEntry, FileKind, FileReport, FolderNode, LatestRun, Message, RunEvent, SearchHit,
+  FileContent, FileEntry, FileKind, FileReport, LatestRun, Message, RunEvent, SearchHit,
   ModelInfo, ModelsState, SearchMode, TraceStep, TrashItem,
 } from "./types";
 
@@ -198,9 +198,10 @@ function writeFile(path: string, content: string, mode: "create" | "overwrite" |
   return { path: p, previousVersion };
 }
 
-function tree(path = ""): FolderNode {
-  const kids = [...folders].filter((f) => f !== path && parentOf(f) === path).sort();
-  return { path, name: path ? nameOf(path) : "storage", children: kids.map((k) => tree(k)) };
+function everything(folder = ""): FileEntry[] {
+  return [...folders, ...files.keys()].filter((k) => k !== folder && parentOf(k) === folder).map(entry)
+    .sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === "folder" ? -1 : 1))
+    .flatMap((e) => (e.type === "folder" ? [e, ...everything(e.path)] : [e]));
 }
 
 // ---------------------------------------------------------------- search
@@ -581,13 +582,7 @@ export const mockApi: Api = {
   status: () => delay({ mode: "demo", hermes: "offline", model: "nemotron-3-ultra · NVIDIA" }),
 
   files: {
-    tree: () => delay(tree()),
-    async list(folder) {
-      const f = clean(folder);
-      if (!folders.has(f)) throw new ApiError(`Folder ${f} doesn't exist.`, 404);
-      const kids = [...folders, ...files.keys()].filter((k) => k !== f && parentOf(k) === f);
-      return delay(kids.map(entry).sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === "folder" ? -1 : 1)));
-    },
+    all: () => delay(everything()),
     async read(path) {
       const p = clean(path);
       const f = files.get(p);

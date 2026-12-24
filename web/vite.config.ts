@@ -6,6 +6,8 @@ import tailwindcss from "@tailwindcss/vite";
 // Until that exists the app uses its built-in demo data (src/api/mock.ts).
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // Browsers that know light-dark() themselves (all since 2024): the CSS stays as written.
+  build: { cssTarget: ["chrome123", "edge123", "firefox120", "safari17.5"] },
   server: {
     host: "127.0.0.1",
     port: 5173,

@@ -109,12 +109,19 @@ class Storage:
             "modified": datetime.fromtimestamp(st.st_mtime).isoformat(timespec="seconds"),
         }
 
-    def tree(self, p: Path | None = None) -> dict:
-        p = p or self.root
-        kids = sorted((c for c in p.iterdir() if c.is_dir() and self._visible(c)), key=lambda c: c.name.lower())
-        return {"path": "" if p == self.root else p.relative_to(self.root).as_posix(),
-                "name": "storage" if p == self.root else p.name,
-                "children": [self.tree(c) for c in kids]}
+    def all(self) -> list[dict]:
+        """Every file and folder, for the explorer and the search box. A folder comes before what's in it."""
+        out: list[dict] = []
+
+        def walk(folder: Path) -> None:
+            kids = [c for c in folder.iterdir() if self._visible(c)]
+            for c in sorted(kids, key=lambda c: (not c.is_dir(), c.name.lower())):
+                out.append(self.entry(c))
+                if c.is_dir() and c.resolve().parent == folder.resolve():  # not into a link: it could lead in circles
+                    walk(c)
+
+        walk(self.root)
+        return out
 
     def list(self, folder: str) -> list[dict]:
         base = self.store.path(folder, allow_root=True)

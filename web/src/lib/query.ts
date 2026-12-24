@@ -69,11 +69,35 @@ export function useQuery<T>(key: string, fn: () => Promise<T>, { version = 0 as 
   return { data, error: entry?.error, loading: !!entry?.loading, stale: own === undefined && data !== undefined, reload };
 }
 
+/** What is kept under a key right now, for code outside a component. */
+export const peek = <T,>(key: string) => entries.get(key)?.data as T | undefined;
+
+type Update<T> = T | ((old: T) => T);
+
 /** useState that survives leaving the screen. */
-export function useKept<T>(key: string, initial: T): [T, (v: T) => void] {
+export function useKept<T>(key: string, initial: T): [T, (v: Update<T>) => void] {
   const entry = useSyncExternalStore(subscribe, () => entries.get(key));
-  const set = useCallback((v: T) => setQuery(key, v), [key]);
+  const first = useRef(initial);
+  const set = useCallback((v: Update<T>) => {
+    const old = entries.has(key) ? (entries.get(key)!.data as T) : first.current;
+    setQuery(key, typeof v === "function" ? (v as (old: T) => T)(old) : v);
+  }, [key]);
   return [entry ? (entry.data as T) : initial, set];
+}
+
+/** useKept that also survives a reload: for how you like the app, never for your data. */
+export function useStored<T>(key: string, initial: T): [T, (v: Update<T>) => void] {
+  if (!entries.has(key)) {
+    let saved: T | undefined;
+    try { saved = JSON.parse(localStorage.getItem(key) ?? "null") ?? undefined; } catch { /* unreadable: use the default */ }
+    entries.set(key, { data: saved ?? initial });
+  }
+  const [value, set] = useKept<T>(key, initial);
+  const store = useCallback((v: Update<T>) => {
+    set(v);
+    try { localStorage.setItem(key, JSON.stringify(peek<T>(key))); } catch { /* storage blocked: lasts until you close the tab */ }
+  }, [key, set]);
+  return [value, store];
 }
 
 /** Calls fn every ms while `on`, but not while the browser tab is hidden. */

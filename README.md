@@ -74,7 +74,7 @@ your own Google account.
 | `plugins/drive/` | `drive_search` / `drive_read` / `drive_report` / `drive_create` and tools to make folders, trash, restore, move, copy, edit and back up, through Google's `gwscli`, with one permission prompt per request that changes something; also the fixed `Argus/` folders and the guard that stops Argus's terminal from using Drive unasked |
 | `plugins/google-calendar/` | `calendar_events` / `calendar_free` / `calendar_add` / `calendar_change` / `calendar_delete` / `calendar_reply`, through Google's `gwscli`. Uses the permission and safety code in `plugins/drive/`, so both folders are needed |
 | `plugins/google-mail/` | `mail_search` / `mail_read` / `mail_waiting` / `mail_list` / `mail_send` / `mail_draft` / `mail_sort` / `mail_rule`, through Google's `gwscli`. Uses the permission and safety code in `plugins/drive/`, so both folders are needed |
-| `web/` | **Web UI** (React + TypeScript + Tailwind): Chat, Files, Knowledge, Agents, Connections. Without the backend it runs in demo mode on a copy of the sample files |
+| `web/` | **Web UI** (React + TypeScript + Tailwind): Chat, Files, Knowledge, Agents, Models, Connections. Without the backend it runs in demo mode on a copy of the sample files |
 | `web/server.py`, `web/backend/` | **Web UI backend** (FastAPI, 127.0.0.1:8765): files + trash via `fs.py`, search via `kb.py`, chat via Hermes's API server (127.0.0.1:8642) |
 | `setup.cmd`, `scripts/setup.ps1`, `scripts/setup.py` | One-time setup: Hermes, keys, models, profiles, web page. Safe to run again |
 | `start.cmd`, `scripts/start.ps1`, `scripts/start.py` | Starts Hermes (if needed) and the web UI, and opens the browser |
@@ -104,6 +104,9 @@ Then start a new Hermes session: SOUL and memory are loaded at session start.
 .venv\Scripts\python web\server.py     # backend  -> http://127.0.0.1:8765
 cd web; npm run dev                      # UI       -> http://127.0.0.1:5173
 ```
+
+**Shortcuts:** Ctrl+K finds files, chats, agents and screens. In Files: Ctrl+B hides the list, Ctrl+S saves, F2 renames,
+Delete moves to the trash (it asks first). Light, dark or "same as Windows" is at the bottom of the menu.
 
 **Google Drive:** open Connections and click Connect. The first time only, the page also walks you through
 registering with Google (one click there, one downloaded file).

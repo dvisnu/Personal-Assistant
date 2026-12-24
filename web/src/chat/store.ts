@@ -2,7 +2,7 @@ import { useCallback, useSyncExternalStore } from "react";
 import type { Api } from "../api/client";
 import { ApiError } from "../api/client";
 import { applyToReply, applyToSteps } from "../api/reduce";
-import type { Approval, AssistantMessage, LatestRun, Message, RunEvent, TraceStep } from "../api/types";
+import type { AgentId, Approval, AssistantMessage, LatestRun, Message, RunEvent, TraceStep } from "../api/types";
 import { errorText } from "../lib/format";
 
 // Chats live here, not in the chat screen. A screen disappears when you open another one; a run
@@ -54,6 +54,18 @@ export class ChatStore {
   subscribe = (l: () => void) => { this.listeners.add(l); return () => { this.listeners.delete(l); }; };
   get = (id: string): ChatState => this.chats.get(id) ?? EMPTY;
   getActivity = () => this.activity;
+
+  /** Agents at work right now, in any chat: "files,news". Text, so an unchanged answer is the same value. */
+  getWorking = () => {
+    const at = new Set<string>();
+    for (const { run, messages } of this.chats.values()) {
+      if (!run?.running) continue;
+      at.add("argus");
+      const d = messages?.findLast(isReply)?.delegation;
+      if (d && (d.status === "running" || d.status === "waiting")) for (const a of [d.agent, ...(d.also ?? [])]) at.add(a);
+    }
+    return [...at].join();
+  };
 
   private set(id: string, patch: Partial<ChatState>) {
     this.chats.set(id, { ...this.get(id), ...patch });
@@ -212,3 +224,8 @@ export const useChat = (store: ChatStore, id: string): ChatState =>
   useSyncExternalStore(store.subscribe, useCallback(() => store.get(id), [store, id]));
 
 export const useActivity = (store: ChatStore): Record<string, Activity> => useSyncExternalStore(store.subscribe, store.getActivity);
+
+export const useWorking = (store: ChatStore): AgentId[] => {
+  const names = useSyncExternalStore(store.subscribe, store.getWorking);
+  return names ? (names.split(",") as AgentId[]) : [];
+};

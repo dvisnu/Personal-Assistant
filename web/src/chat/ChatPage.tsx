@@ -1,21 +1,25 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
-import { ArrowDown, ArrowUp, ListTree, Plus, Square } from "lucide-react";
+import { ArrowDown, ArrowUp, PanelRight, Plus, Square } from "lucide-react";
 import { useToast } from "../lib/context";
-import { errorText } from "../lib/format";
+import { cn, errorText } from "../lib/format";
 import { useFollowEnd, useMounted } from "../lib/scroll";
+import { useStored } from "../lib/query";
 import { useChats } from "../components/Shell";
-import { Button, Dialog, LoadError, Skeleton, Spinner } from "../components/ui";
-import { AssistantBlock, UserBubble } from "./Message";
+import { Logo } from "../components/Logo";
+import { agentColor, Button, CopyButton, Dialog, LoadError, Skeleton, Spinner } from "../components/ui";
+import type { AgentId } from "../api/types";
+import { AssistantBlock, plainText, UserBubble } from "./Message";
 import { useChat } from "./store";
 import { TracePanel } from "./TracePanel";
 
-const SUGGESTIONS = [
-  "When does my passport expire?",
-  "Add milk to my shopping list",
-  "Delete the old spike note",
-  "What's the latest Hermes Agent release?",
+const SUGGESTIONS: [AgentId, string][] = [
+  ["knowledge", "When does my passport expire?"],
+  ["files", "Add milk to my shopping list"],
+  ["calendar", "What's on this week?"],
+  ["research", "What's the latest Hermes Agent release?"],
 ];
+const WIDE = "(width >= 80rem)"; // room for the trace beside the chat (Tailwind's xl)
 
 /** /chat with no id: open the newest chat, or a new one if there is none.
  *  /chat?ask=... (from Files and Knowledge): an empty chat with that question typed in, not sent. */
@@ -57,7 +61,8 @@ function Conversation({ chatId }: { chatId: string }) {
   const toast = useToast();
   const { chats, store, newChat } = useChats();
   const { messages, loadError, run, draft } = useChat(store, chatId);
-  const [traceOpen, setTraceOpen] = useState(false);
+  const [traceOpen, setTraceOpen] = useState(false); // on small screens: in a dialog
+  const [docked, setDocked] = useStored("argus.trace", true); // on big ones: beside the chat
   const input = useRef<HTMLTextAreaElement>(null);
   const { box, content, atEnd, toEnd } = useFollowEnd({
     ready: !!messages,
@@ -96,6 +101,20 @@ function Conversation({ chatId }: { chatId: string }) {
     if (problem) toast({ title: "Your answer didn't arrive", body: problem, tone: "error" });
   }, [store, chatId, toast]);
 
+  /** Puts an old message back in the box, to change and send again. */
+  const edit = useCallback((text: string) => {
+    const before = store.get(chatId).draft;
+    store.setDraft(chatId, text);
+    if (before.trim() && before !== text) toast({ title: "What you were typing was replaced", action: { label: "Undo", run: () => store.setDraft(chatId, before) } });
+    input.current?.focus();
+  }, [store, chatId, toast]);
+
+  const again = useCallback((question: string) => {
+    if (store.get(chatId).run?.running) return toast({ title: "Argus is still working", body: "Wait for the answer, or stop it first." });
+    toEnd();
+    void store.send(chatId, question);
+  }, [store, chatId, toast, toEnd]);
+
   function onSubmit(e: FormEvent) {
     e.preventDefault();
     send(draft);
@@ -116,60 +135,67 @@ function Conversation({ chatId }: { chatId: string }) {
   const trace = { question: run?.question ?? null, steps: run?.steps ?? [], running: !!run?.running };
 
   return (
-    <div className="flex min-h-0 flex-1">
-      <section aria-label="Conversation" className="flex min-h-0 min-w-0 flex-1 flex-col border-line bg-surface xl:border-r">
-        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-5 py-3.5 sm:px-7">
+    <main className="flex min-h-0 flex-1 animate-fade">
+      <section aria-label="Conversation" className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface">
+        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-6">
           <div className="min-w-0">
-            <h1 className="truncate font-display text-[18px] font-semibold">{chat?.title ?? "Chat"}</h1>
-            <div className="text-[12px] text-muted">
-              {!messages ? "Loading…" : requests === 0 ? "No messages yet" : `${requests} request${requests === 1 ? "" : "s"} · ${specialists.size} specialist${specialists.size === 1 ? "" : "s"} used`}
+            <h1 className="truncate text-[18px] font-semibold leading-tight tracking-[-0.01em]">{chat?.title ?? "Chat"}</h1>
+            <div className="truncate text-[13px] text-muted">
+              {!messages ? "Loading…" : requests === 0 ? "No messages yet" : `${requests} request${requests === 1 ? "" : "s"}, ${specialists.size} specialist${specialists.size === 1 ? "" : "s"} used`}
             </div>
           </div>
           <div className="flex shrink-0 gap-2">
-            <Button className="xl:hidden" onClick={() => setTraceOpen(true)}>{run?.running ? <Spinner className="h-3.5 w-3.5 text-accent" /> : <ListTree size={16} aria-hidden />}Trace</Button>
-            <Button onClick={() => void newChat()}><Plus size={16} aria-hidden />New chat</Button>
+            <CopyButton variant="outline" size="md" icon={16} label="Copy chat" hideLabel="max-nav:sr-only" disabled={!messages?.length}
+              text={() => messages!.map((m) => `${m.role === "user" ? "You" : "Argus"}: ${plainText(m) || "(no answer yet)"}`).join("\n\n")} />
+            <Button aria-pressed={docked} onClick={() => (matchMedia(WIDE).matches ? setDocked(!docked) : setTraceOpen(true))}>
+              {run?.running && !docked ? <Spinner /> : <PanelRight size={16} aria-hidden />}<span className="max-nav:sr-only">Trace</span>
+            </Button>
+            <Button onClick={() => void newChat()}><Plus size={16} aria-hidden /><span className="max-nav:sr-only">New chat</span></Button>
           </div>
         </header>
 
         <div className="relative min-h-0 flex-1">
           <div ref={box} data-testid="messages" className="h-full overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
-            <div ref={content} className="mx-auto flex min-h-full w-full max-w-[780px] flex-col gap-6 px-5 py-7 sm:px-7">
+            <div ref={content} className="mx-auto flex min-h-full w-full max-w-[780px] flex-col gap-6 px-4 py-6 sm:px-6">
               {!messages ? (
                 loadError ? <LoadError title="Couldn't load this chat" error={loadError} onRetry={() => void store.open(chatId)} />
                 : <div className="flex flex-col gap-4"><Skeleton className="ml-auto h-10 w-64" /><Skeleton className="h-16 w-full" /><Skeleton className="ml-auto h-10 w-48" /></div>
               ) : messages.length === 0 ? (
-                <div className="flex flex-1 flex-col items-center justify-center gap-5 py-10 text-center">
+                <div className="flex flex-1 flex-col items-center justify-center gap-4 py-6 text-center">
+                  <Logo kind="full" className="h-auto w-[min(430px,78vw)]" />
                   <div>
-                    <h2 className="font-display text-[24px] font-semibold">What can I do for you?</h2>
-                    <p className="mt-1 text-muted">I answer from your notes, change files in storage/, and look things up on the web.</p>
+                    <h2 className="text-[27px] font-semibold leading-tight tracking-[-0.02em]">What can I do for you?</h2>
+                    <p className="mt-1 text-muted">I answer from your notes, change files, and look things up.</p>
                   </div>
-                  <div className="grid w-full max-w-[560px] gap-2 sm:grid-cols-2">
-                    {SUGGESTIONS.map((s) => (
-                      <button key={s} onClick={() => send(s)} className="rounded-xl border border-line bg-surface px-4 py-3 text-left text-[13px] transition-colors hover:border-control hover:bg-subtle">
-                        {s}
+                  <div className="mt-2 grid w-full max-w-[600px] gap-2 sm:grid-cols-2">
+                    {SUGGESTIONS.map(([agent, s]) => (
+                      <button key={s} style={agentColor(agent)} onClick={() => send(s)} className="flex flex-col gap-0.5 rounded-xl border border-line px-4 py-3 text-left transition-[background-color,border-color,translate] duration-300 ease-spring hover:-translate-y-0.5 hover:border-(--c) hover:bg-(--c)/7">
+                        <span className="text-[13px] font-medium capitalize text-(--c)">{agent}</span>{s}
                       </button>
                     ))}
                   </div>
                 </div>
               ) : (
-                messages.map((m) => (m.role === "user"
-                  ? <UserBubble key={m.id} m={m} isNew={!seen.current?.has(m.id)} />
-                  : <AssistantBlock key={m.id} m={m} isNew={!seen.current?.has(m.id)} liveSteps={m === lastReply ? liveSteps : 0} onDecide={decide} />))
+                messages.map((m, i) => {
+                  if (m.role === "user") return <UserBubble key={m.id} m={m} isNew={!seen.current?.has(m.id)} onEdit={edit} />;
+                  const asked = messages[i - 1];
+                  return <AssistantBlock key={m.id} m={m} isNew={!seen.current?.has(m.id)} liveSteps={m === lastReply ? liveSteps : 0} onDecide={decide} question={asked?.role === "user" ? asked.text : undefined} onAgain={again} />;
+                })
               )}
             </div>
           </div>
           {messages && !atEnd && (
-            <Button size="sm" variant={waiting ? "dark" : "outline"} onClick={() => toEnd(true)}
-              className="absolute bottom-3 left-1/2 -translate-x-1/2 animate-fade rounded-full! shadow-md shadow-black/10">
+            <Button size="sm" variant={waiting ? "primary" : "outline"} onClick={() => toEnd(true)}
+              className="absolute! bottom-3 left-1/2 -translate-x-1/2 animate-fade rounded-full! shadow-lg shadow-black/15">
               <ArrowDown size={14} aria-hidden />{waiting ? "Argus needs your approval" : "Latest"}
             </Button>
           )}
         </div>
 
-        <form onSubmit={onSubmit} className="shrink-0 border-t border-line px-5 pb-5 pt-3.5 sm:px-7">
+        <form onSubmit={onSubmit} className="bottom-bar shrink-0 px-3 pb-4 pt-2 sm:px-6">
           <div className="mx-auto flex max-w-[780px] flex-col gap-1.5">
             <label htmlFor="msg" className="sr-only">Message Argus</label>
-            <div className="flex items-end gap-2 rounded-2xl border border-control bg-surface p-1.5 pl-3.5 transition-shadow focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20">
+            <div className="flex items-end gap-2 rounded-[17px] border border-control bg-surface p-1.5 pl-4 transition-[border-color,box-shadow] focus-within:border-accent focus-within:ring-3 focus-within:ring-accent/18">
               <textarea
                 id="msg"
                 ref={input}
@@ -177,24 +203,26 @@ function Conversation({ chatId }: { chatId: string }) {
                 value={draft}
                 onChange={(e) => store.setDraft(chatId, e.target.value)}
                 onKeyDown={onKey}
-                placeholder="Ask, search your notes, or change a file…"
-                className="max-h-[200px] min-h-[40px] min-w-0 flex-1 resize-none bg-transparent py-2 text-[14px] leading-6 placeholder:text-faint focus:outline-none"
+                placeholder={matchMedia("(width < 40rem)").matches ? "Message Argus…" : "Ask, search your notes, or change a file…"}
+                className="max-h-[200px] min-h-[42px] min-w-0 flex-1 resize-none bg-transparent py-[9px] text-[16px] leading-6 placeholder:text-muted focus:outline-none"
               />
               {run?.running ? (
                 <Button key="stop" variant="outline" size="icon" aria-label={run.stopping ? "Stopping" : "Stop"} disabled={run.stopping} onClick={() => store.stop(chatId)}>
                   {run.stopping ? <Spinner /> : <Square size={14} fill="currentColor" />}
                 </Button>
               ) : (
-                <Button key="send" type="submit" variant="primary" size="icon" aria-label="Send" disabled={!draft.trim() || !messages}><ArrowUp size={18} /></Button>
+                <Button key="send" type="submit" variant="primary" size="icon" aria-label="Send" disabled={!draft.trim() || !messages}><ArrowUp size={19} /></Button>
               )}
             </div>
-            <div className="px-1 text-[11px] text-faint">Enter to send · Shift+Enter for a new line · deletes and overwrites always ask you first</div>
+            <div className="px-1 text-[13px] text-muted">Enter to send. Deletes and overwrites always ask you first.</div>
           </div>
         </form>
       </section>
 
-      <aside aria-label="Trace" className="hidden min-h-0 w-[340px] shrink-0 bg-ground px-5 py-5 xl:block"><TracePanel {...trace} /></aside>
-      <Dialog open={traceOpen} onClose={() => setTraceOpen(false)} title="Trace" width="max-w-lg"><TracePanel {...trace} inDialog /></Dialog>
-    </div>
+      <aside aria-label="Trace" inert={!docked} className={cn("hidden min-h-0 shrink-0 overflow-hidden border-l transition-[width,visibility] duration-400 ease-spring xl:block", docked ? "w-[320px] border-line" : "invisible w-0 border-transparent")}>
+        <div className="h-full w-[319px] px-5 py-4"><TracePanel {...trace} onHide={() => setDocked(false)} /></div>
+      </aside>
+      <Dialog open={traceOpen} onClose={() => setTraceOpen(false)} title={trace.running ? "Live trace" : "Last trace"} width="max-w-lg"><TracePanel {...trace} inDialog /></Dialog>
+    </main>
   );
 }
