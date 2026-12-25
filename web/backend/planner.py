@@ -4,6 +4,7 @@ On the page you pressed the button yourself: everything happens at once, and the
 """
 from __future__ import annotations
 
+import logging
 import re
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -18,6 +19,7 @@ from .reminders import Reminders
 from .resend import KEY, Resend, ResendError
 
 
+logger = logging.getLogger("argus.planner")
 EMAIL = re.compile(r"[^@\s<>,;\"]+@[^@\s<>,;\"]+\.[^@\s<>,;\"]+")
 
 
@@ -71,6 +73,10 @@ class Planner:
         try:
             resend.cancel(resend.send(to, "Argus test", "This email was cancelled. If you see it, cancelling doesn't work.", datetime.now() + timedelta(days=2)))
         except ResendError as exc:
+            logger.warning("Resend, first check (%s): %s", exc.status, EMAIL.sub("(address)", str(exc)))
+            if "testing emails" in str(exc).lower():  # Resend names the right address itself
+                own = EMAIL.search(str(exc))
+                raise ValueError(f"this key belongs to another address{': ' + own[0].strip('()`.') if own else ''}. Without a web domain, Resend only sends to the address you signed up with: enter that one") from None
             if "restricted" in str(exc).lower():
                 raise ValueError("this key may only send. Make one with Full access: Argus also has to cancel a reminder when you change a to-do") from None
             raise

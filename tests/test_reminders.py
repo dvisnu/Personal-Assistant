@@ -254,6 +254,10 @@ class Email(Base):
         self.resend.fail = resend.ResendError("Resend said: This API key is restricted to only send emails", 401)
         with self.assertRaisesRegex(ValueError, "Full access"):
             self.p.do("mail-connect", {"key": "re_ok", "to": ME})
+        self.resend.fail = resend.ResendError("Resend said: You can only send testing emails to your own email address (`right@example.com`). To send", 403)
+        with self.assertLogs("argus.planner") as logs, self.assertRaisesRegex(ValueError, r"another address: right@example\.com\. "):
+            self.p.do("mail-connect", {"key": "re_ok", "to": ME})
+        self.assertNotRegex(str(logs.output), "re_ok|right@")
         self.resend.fail = None
         self.assertTrue(self.p.do("mail-connect", {"key": "re_ok", "to": ME})["resend"])
         self.assertIn("RESEND_API_KEY=re_ok", env.read_text(encoding="utf-8"))

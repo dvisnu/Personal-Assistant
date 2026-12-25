@@ -31,16 +31,19 @@ export function ReachDialog({ onClose }: { onClose: () => void }) {
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
   const [form, setForm] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null); // why the key wasn't saved: stays until the next try
 
   async function act(name: string, body: Record<string, unknown>, done?: (r: Reach & { sent?: string[] }) => { title: string; body?: string; tone?: "error" }) {
     setBusy(name);
+    setRefused(null);
     try {
       const next = await api.planner.act<Reach & { sent?: string[] }>(name, body);
       await reload();
       if (done) toast(done(next));
       return true;
     } catch (e) {
-      toast({ title: "That didn't work", body: errorText(e), tone: "error" });
+      if (name === "mail-connect") setRefused(errorText(e));
+      else toast({ title: "That didn't work", body: errorText(e), tone: "error" });
       return false;
     } finally {
       setBusy(null);
@@ -61,7 +64,7 @@ export function ReachDialog({ onClose }: { onClose: () => void }) {
           {r.resend ? <span>From Argus, through Resend, to <b className="font-medium text-ink [overflow-wrap:anywhere]">{r.to}</b>. {r.waiting > 0 ? `${r.waiting} waiting there, so they arrive with the PC off too.` : "Handed over a week ahead, so they arrive with the PC off too."}</span>
             : <span>Without a Resend key, your own Gmail sends it to yourself, only while this PC is on, and only if Gmail is connected.</span>}
           {r.email && r.problems.email && <Notice role="alert" className="w-full text-ink">{r.problems.email}</Notice>}
-          {form ? <KeyForm first={!r.resend} to={r.to} busy={busy === "mail-connect"} onCancel={() => setForm(false)} onSave={async (key, to) => { if (await act("mail-connect", { key, to }, () => ({ title: "Connected", body: `A first email is on its way to ${to}` }))) setForm(false); }} />
+          {form ? <KeyForm first={!r.resend} to={r.to} busy={busy === "mail-connect"} problem={refused} onCancel={() => { setForm(false); setRefused(null); }} onSave={async (key, to) => { if (await act("mail-connect", { key, to }, () => ({ title: "Connected", body: `A first email is on its way to ${to}` }))) setForm(false); }} />
             : <span className="flex flex-wrap gap-2">
                 <Button size="sm" disabled={!!busy} onClick={() => setForm(true)}><KeyRound size={14} aria-hidden />{r.resend ? "Change key or address" : "Add a Resend key"}</Button>
                 {r.resend && <Button size="sm" variant="danger" disabled={!!busy} onClick={() => void act("mail-disconnect", {}, () => ({ title: "Key removed", body: "Emails that were waiting at Resend are cancelled." }))}>{busy === "mail-disconnect" && <Spinner className="h-3.5 w-3.5" />}Remove key</Button>}
@@ -76,7 +79,7 @@ export function ReachDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-function KeyForm({ first, to: old, busy, onSave, onCancel }: { first: boolean; to: string; busy: boolean; onSave: (key: string, to: string) => void; onCancel: () => void }) {
+function KeyForm({ first, to: old, busy, problem, onSave, onCancel }: { first: boolean; to: string; busy: boolean; problem: string | null; onSave: (key: string, to: string) => void; onCancel: () => void }) {
   const [key, setKey] = useState(""); // only here: a key has no business outliving this form
   const [to, setTo] = useState(old);
   const ready = (!first || !!key.trim()) && to.includes("@");
@@ -92,6 +95,7 @@ function KeyForm({ first, to: old, busy, onSave, onCancel }: { first: boolean; t
       {first && <a href="https://resend.com/api-keys" target="_blank" rel="noreferrer" className="inline-flex w-fit items-center gap-1 font-medium underline underline-offset-3">Open Resend<ExternalLink size={12} aria-hidden /></a>}
       <Field id="r-key" label="Resend API key" hint={first ? "Kept only on this PC." : "Leave it empty to keep the key you have."}><input id="r-key" type="password" autoComplete="off" spellCheck={false} className={inputClass} value={key} disabled={busy} onChange={(e) => setKey(e.target.value)} /></Field>
       <Field id="r-to" label="Address of your Resend account" hint="Your reminders go to this address. You don't need a web domain."><input id="r-to" type="email" autoComplete="email" className={inputClass} value={to} disabled={busy} onChange={(e) => setTo(e.target.value)} /></Field>
+      {problem && <Notice role="alert"><b className="font-semibold">Not saved.</b> {problem}</Notice>}
       <div className="flex gap-2"><Button type="submit" variant="primary" disabled={!ready || busy}>{busy && <Spinner className="h-3.5 w-3.5" />}{busy ? "Checking…" : "Check and save"}</Button><Button disabled={busy} onClick={onCancel}>Cancel</Button></div>
     </form>
   );
