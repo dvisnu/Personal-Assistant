@@ -75,6 +75,12 @@ another time, running it now from the chat). Less never asks (pause, delete). On
 
 **The result** comes as a notification and an email to yourself. A finished email that went out only gives a notification. Every run, with what it really did, is on the page.
 
+## Tried with the real model (25 December 2026, Claude Sonnet 4.6 and Haiku 4.5)
+
+- A reminder, "what do I still have to do", a morning brief, a daily news job, a fixed email and an appointment: each went to the right tool.
+- The news job ran for real: 35 seconds, about $0.09, one email in Gmail, no question asked.
+- Not tried yet: an email through Resend, and a job at its time with the PC just switched on.
+
 ## Files
 
 | File | What it does |

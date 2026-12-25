@@ -189,7 +189,7 @@ FINANCE = re.compile(r"(delete|change|add) (?:from|in|to) your finance notebook:
 
 # How plugins/planner words its question about a job (jobs.py, describe). The text comes last, after its mark.
 JOB = re.compile(r"(schedule|change|run now) in your Planner: '([^\n]*)'\n")
-JOB_OUTSIDE = re.compile(r"^Goes to other people without asking again: .+$", re.M)
+JOB_OUTSIDE = re.compile(r"^Sends to these addresses without asking again: .+$", re.M)
 JOB_TEXT = re.compile(r"\n(Text|Example):\n")
 
 

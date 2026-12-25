@@ -177,7 +177,7 @@ class Jobs:
                 lines.append("May: only read and report to you.")
         lines.append(f"Your yes is for {'every run' if row['rep'] else 'this one time'}: Argus won't ask again. You can {'pause' if row['rep'] else 'change'} or delete it in the Planner.")
         if shown["outside"]:
-            lines.append(f"Goes to other people without asking again: {', '.join(shown['outside'])}.")
+            lines.append(f"Sends to these addresses without asking again: {', '.join(shown['outside'])}.")
         return "\n".join(lines) + ("\nText:\n" if shown["email"] else "\nExample:\n") + (shown["email"]["body"] if shown["email"] else row["example"])
 
     def save(self, row: dict) -> dict:

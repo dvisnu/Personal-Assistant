@@ -126,7 +126,7 @@ def question(jobs: Jobs, tool: str, a: dict):
     else:
         raise ValueError("unknown action")
     may = [f"May: {w}." for w in job["may_words"]]
-    others = [f"Goes to other people without asking again: {', '.join(job['outside'])}."] if job["outside"] else []
+    others = [f"Sends to these addresses without asking again: {', '.join(job['outside'])}."] if job["outside"] else []
     body = f"\n{'Text' if job['email'] else 'Example'}:\n{job['email']['body'] if job['email'] else job['example']}"
     return "\n".join([f"{'run now' if a['action'] == 'run_now' else 'change'} in your Planner: '{job['title']}'", words, *may, *others]) + body, None
 

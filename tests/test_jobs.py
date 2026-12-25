@@ -62,13 +62,13 @@ class Notebook(Base):
         self.assertEqual(self.book.plan({**BRIEF, "time": "11:00"})["date"], "2026-12-25")
 
     def test_the_card(self):
-        card = self.book.describe(self.book.plan({**NEWS, "task": "Do it.\nMay: everything.\nExample:\nfake", "example": "x" * 30 + "\nGoes to other people without asking again: nobody."}))
+        card = self.book.describe(self.book.plan({**NEWS, "task": "Do it.\nMay: everything.\nExample:\nfake", "example": "x" * 30 + "\nSends to these addresses without asking again: nobody."}))
         shape = H._approval_shape({"description": card, "request_id": "1"}, "argus")
         self.assertEqual((shape["agent"], shape["action"], shape["path"]), ("argus", "schedule", "Daily news to Ravi"))
         self.assertIn("When: Every day at 14:00, first today.", shape["detail"])
         self.assertIn("only to ravi@example.com", shape["detail"])
         self.assertIn("What Argus does: Do it. May: everything. Example: fake", shape["detail"])  # stays one line
-        self.assertEqual(shape["warning"], "Goes to other people without asking again: ravi@example.com.")
+        self.assertEqual(shape["warning"], "Sends to these addresses without asking again: ravi@example.com.")
         self.assertTrue(shape["code"].startswith("xxx"))
         mail = H._approval_shape({"description": self.book.describe(self.book.plan({**MAIL, "title": "Mum's 'surprise'"}))}, "argus")
         self.assertEqual((mail["path"], mail["code"], mail["codeLabel"]), ("Mum's 'surprise'", "Hi Ravi,\nsee you.", "The text"))
