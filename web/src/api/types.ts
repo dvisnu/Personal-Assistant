@@ -104,6 +104,32 @@ export interface Guard {
   active: boolean;
 }
 
+// ---------- Planner ----------
+
+/** What a to-do says, or what the plain words you type mean. */
+export interface TodoFields {
+  title: string;
+  /** YYYY-MM-DD */
+  date: string | null;
+  /** HH:MM, or "" for no time. */
+  time: string;
+  /** Minutes before. null: no reminder. */
+  remind: number | null;
+  /** "", or a repeat (plugins/planner/dates.py). */
+  rep: string;
+  list: string;
+  late: boolean;
+  /** When it reminds you: YYYY-MM-DDTHH:MM. */
+  remindAt: string | null;
+  /** The repeat in words: "Every Monday". */
+  repeats: string;
+}
+export interface Todo extends TodoFields { id: number; note: string; /** When you ticked it off. */ done: string | null }
+export interface PlannerState { version: number; today: string; now: string; todos: Todo[]; done: Todo[]; doneTotal: number; lists: string[]; repeats: string[]; reach: Reach }
+/** How reminders get to you. */
+export interface Reach { pc: boolean; email: boolean; /** A Resend key is saved. */ resend: boolean; to: string; /** Emails waiting at Resend. */ waiting: number; autostart: boolean; problems: { pc?: string; email?: string } }
+export interface PlannerDone { change?: number | null; todos?: Todo[]; next?: Todo[]; deleted?: string[] }
+
 // ---------- Finance ----------
 // Every amount is a whole number of the smallest unit (paise, cents): 1250 = 12.50. See `decimals`.
 

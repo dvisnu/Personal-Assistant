@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
 import { motion } from "motion/react";
-import { Cpu, Folder, Lock, Menu, MessageSquare, Monitor, Moon, PanelLeft, Plug, Plus, Search, SlidersHorizontal, Sun, Wallet, X } from "lucide-react";
+import { Cpu, Folder, ListTodo, Lock, Menu, MessageSquare, Monitor, Moon, PanelLeft, Plug, Plus, Search, SlidersHorizontal, Sun, Wallet, X } from "lucide-react";
 import type { ChatSummary } from "../api/types";
 import { ChatStore, useActivity, type Activity } from "../chat/store";
 import { useApi, useToast } from "../lib/context";
@@ -140,6 +140,7 @@ function PageScroll({ name }: { name: string }) {
 
 export const NAV = [
   { to: "/chat", label: "Chat", icon: MessageSquare },
+  { to: "/planner", label: "Planner", icon: ListTodo },
   { to: "/files", label: "Files", icon: Folder },
   { to: "/knowledge", label: "Knowledge", icon: Search },
   { to: "/finance", label: "Finance", icon: Wallet },

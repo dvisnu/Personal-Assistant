@@ -10,7 +10,7 @@ import financeDemo from "./finance-demo.json";
 import { SOULS } from "./souls";
 import type {
   AgentId, AgentInfo, ApprovalRequest, AssistantMessage, ChatSummary, DriveStatus, Citation,
-  FileContent, FileEntry, FileKind, FileReport, FinanceMessage, FinanceState, LatestRun, Message, RunEvent, SearchHit,
+  FileContent, FileEntry, FileKind, FileReport, FinanceMessage, FinanceState, LatestRun, Message, RunEvent, SearchHit, Todo,
   ModelInfo, ModelsState, SearchMode, TraceStep, TrashItem,
 } from "./types";
 
@@ -717,6 +717,16 @@ export const mockApi: Api = {
       demoTalk.push({ id: demoTalk.length + 1, me: String(body.text) }, { id: demoTalk.length + 2, text: "In demo mode nobody is here to answer. In your own Argus, I'd write it down or look it up in your notebook." });
       return delay({ busy: false, looking: false, lookError: null, thread: [...demoTalk] } as T);
     },
+  },
+  planner: { // made-up to-dos; nothing can be changed here
+    state: () => {
+      const day = (n: number) => { const d = now(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+      const todo = (id: number, title: string, date: string | null, time = "", list = "Personal", rep = "", repeats = ""): Todo =>
+        ({ id, title, date, time, list, rep, repeats, note: "", done: null, remind: date ? 0 : null, late: !!date && date < day(0), remindAt: date && `${date}T${time || "09:00"}` });
+      return delay({ version: 1, today: day(0), now: "10:00", doneTotal: 0, done: [], lists: ["College", "Home", "Personal"], repeats: ["day", "week", "month", "year"], reach: { pc: true, email: true, resend: false, to: "", waiting: 0, autostart: false, problems: {} },
+        todos: [todo(1, "Return the library books", day(-1), "", "College"), todo(2, "Pay the hostel fees", day(0), "18:00", "College"), todo(3, "Water the plants", day(2), "", "Home", "week", "Every week"), todo(4, "Sort the photos", null)] });
+    },
+    act: () => Promise.reject(new ApiError("This is demo mode. Start the backend to keep your own to-dos.", 503)),
   },
   agents: {
     list: () => delay(AGENTS),

@@ -1,5 +1,5 @@
 import type {
-  AgentInfo, CalendarStatus, ChatSummary, DeleteResult, DriveStatus, FileContent, FileEntry, FinanceState, MoneyEntry,
+  AgentInfo, CalendarStatus, ChatSummary, DeleteResult, DriveStatus, FileContent, FileEntry, FinanceState, MoneyEntry, PlannerDone, PlannerState,
   AwsCosts, Guard, IndexStatus, LatestRun, Message, ModelsState, RunEvent, SearchHit, SearchMode, Skill, SystemStatus, TrashItem,
 } from "./types";
 
@@ -51,6 +51,11 @@ export interface Api {
     find(text: string): Promise<{ entries: MoneyEntry[]; count: number; spent: number; income: number }>;
     /** Every change, by name (web/backend/finance.py). Most answer with `change`, the number undo takes. */
     act<T = { change?: number }>(action: string, body: Record<string, unknown>): Promise<T>;
+  };
+  planner: {
+    state(): Promise<PlannerState>;
+    /** Every change, by name (web/backend/planner.py). Most answer with `change`, the number undo takes. */
+    act<T = PlannerDone>(action: string, body: Record<string, unknown>): Promise<T>;
   };
   agents: {
     list(): Promise<AgentInfo[]>;
@@ -192,6 +197,10 @@ export const liveApi: Api = {
     state: (month) => call("GET", `/api/finance?${q({ month })}`),
     find: (text) => call("GET", `/api/finance/find?${q({ q: text })}`),
     act: (action, body) => call("POST", `/api/finance/${action}`, body),
+  },
+  planner: {
+    state: () => call("GET", "/api/planner"),
+    act: (action, body) => call("POST", `/api/planner/${action}`, body),
   },
   agents: {
     list: () => call("GET", "/api/agents"),

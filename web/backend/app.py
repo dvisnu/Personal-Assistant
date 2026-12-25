@@ -12,11 +12,12 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
 from . import agents
-from .config import REPO, gws
+from .config import PLUGINS, REPO, gws
 from .drive import ConnectError, Drive
 from .finance import Finance
 from .hermes import Hermes, HermesError
 from .models import Models, ModelsError
+from .planner import Planner
 from .search import Search
 from .storage import Storage
 
@@ -26,12 +27,24 @@ hermes = Hermes()
 drive = Drive()
 models = Models(on_embedding=search.reload)
 finance = Finance(ask=lambda system, messages: models.ask("finance", system, messages), model=lambda: models.name_of("finance"))
+planner = Planner()
 DIST = REPO / "web" / "dist"
+
+
+def _files_stamp() -> int:
+    """Changes when Argus's own files change. start.py compares it, to restart an Argus that is older than its files."""
+    files = [*(REPO / "web" / "backend").glob("*.py"), *PLUGINS.glob("*/*.py"), *(REPO / "models").glob("*.py")]
+    return int(max(f.stat().st_mtime for f in files))
+
+
+STAMP = _files_stamp()
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    planner.reminders.start()
     yield
+    planner.reminders.close()
     drive.cancel()  # don't leave a half-finished sign-in waiting
     await hermes.close()
 
@@ -40,7 +53,7 @@ app = FastAPI(title="Argus web UI", docs_url=None, redoc_url=None, openapi_url=N
 
 ALLOWED_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
 # What answers while models are still missing. Runs too: stopping or answering a running task must always work.
-BEFORE_SETUP = ("/api/status", "/api/models", "/api/runs/")
+BEFORE_SETUP = ("/api/status", "/api/quit", "/api/models", "/api/runs/")
 
 
 @app.middleware("http")
@@ -100,7 +113,18 @@ async def run(fn, *args):
 @app.get("/api/status")
 async def status():
     ok = await hermes.healthy()
-    return {"mode": "live", "hermes": "connected" if ok else "offline", "model": agents.main_model(), "ready": await run(models.ready)}
+    return {"mode": "live", "hermes": "connected" if ok else "offline", "model": agents.main_model(), "ready": await run(models.ready), "stamp": STAMP}
+
+
+@app.post("/api/quit", status_code=204)
+async def quit_argus():
+    """start.py asks for this after an update. Not while a task is running: it would be cut off."""
+    if any(not r.done for r in hermes.runs.values()):
+        raise HermesError("Argus is working on something", 409)
+    leave = getattr(app.state, "leave", None)
+    if leave is None:
+        raise HermesError("This Argus can't be stopped from here", 409)
+    leave()
 
 
 @app.get("/api/agents")
@@ -273,6 +297,18 @@ async def finance_find(q: str):
 @app.post("/api/finance/{action}")
 async def finance_do(action: str, body: dict[str, Any]):
     return await run(finance.do, action, body)
+
+
+# ---------------------------------------------------------------- planner
+
+@app.get("/api/planner")
+async def planner_state():
+    return await run(planner.state)
+
+
+@app.post("/api/planner/{action}")
+async def planner_do(action: str, body: dict[str, Any]):
+    return await run(planner.do, action, body)
 
 
 # ---------------------------------------------------------------- models

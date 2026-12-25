@@ -1240,3 +1240,22 @@ The audit log was empty.
   Watch what your own safety code adds to the list it checks against.
 - **Give answers, not puzzles.** The model was bad at "next Friday" and "last week". Our code works those out and hands them over.
 - **Repair the old data too.** Fixing the code doesn't fix a notebook that already counted a bill twice. So it's repaired when it opens, and we tried that on a copy first.
+
+## Lesson 30: To-dos and reminders (`plugins/planner/`, `web/backend/reminders.py`)
+
+- **Not everything needs AI.** "Tomorrow at 6" follows rules, so plain code reads it: instant, free, and the same answer every time. The patterns are called
+  **regular expressions**. Each rule cuts its words out, and what is left is the title.
+- **When in doubt, do less.** "Pay 1/2 of the bill" isn't the 1st of February. A title with one word too many is harmless; a wrong day is not.
+- **A clock is a loop.** Every 20 seconds: "is something due?" That survives sleep and restarts, because it compares times instead of counting seconds down.
+- **First claim, then ring.** Two copies of Argus could both see the same reminder. The database lets only one of them write "I have this one".
+  (A name for "nobody can come in between": an **atomic** step.)
+- **Hand it over early.** Your PC can't send while it's off. So the email waits at Resend, on a computer that is always on. The price: when you change the to-do, we have
+  to cancel it there too.
+- **Asking twice, sending once.** If the internet breaks, we don't know whether the email was accepted. So every email carries a secret word, and Resend ignores a second one with
+  the same word. (Its name: an **idempotency key**.)
+- **That safety net had a hole.** Change a to-do, change it back, and we used the same word again. Resend would have said "I know that one", but that one was cancelled: no reminder,
+  no error. A test found it. Now every new email gets a new word.
+- **The worst bug is a quiet one.** A to-do whose day came from a separate field had no reminder, and nothing said so. A simulated month found it, because it asks "did every reminder come?"
+  instead of "did anything crash?".
+- **Test with a clock you can turn.** The tests don't wait. They hand the code a pretend "now" and move it: a month with the PC on and off takes seconds.
+- **Starting with Windows** is one line in a list Windows reads when you sign in (the **registry**). `pythonw.exe` is the same Python without a window.
