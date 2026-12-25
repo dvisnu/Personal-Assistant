@@ -11,7 +11,8 @@ when you set it up (instead of asking at run time), and there is a chat beside t
 | 4 | The chat beside the page, and the main chat | Built |
 | 5 | Jobs that report to you | Built |
 | 6 | Jobs that act: send, change, move, trash | Built |
-| 7 | Calendar and bills beside the to-dos, Google Tasks if a test works | |
+| 7 | Calendar and bills beside the to-dos | Built |
+| | Google Tasks, if a test works | Open: it needs one more Google sign-in by the user |
 
 ## To-dos
 
@@ -19,6 +20,7 @@ when you set it up (instead of asking at run time), and there is a chat beside t
 - A repeating to-do moves to its next day when you tick it off. What you did stays in Done.
 - Every change can be undone, unless the same to-do was changed again since.
 - Kept in `storage/.planner/planner.db` (SQLite). Hidden, so the File agent, search and the Drive backup leave it alone, and git ignores it.
+- **Also coming up:** the next 7 days of Google Calendar and the bills of the money notebook, below your to-dos. Only read. If the calendar isn't connected, only the bills show.
 
 ## Reminders
 
@@ -87,5 +89,6 @@ another time, running it now from the chat). Less never asks (pause, delete). On
 | `plugins/job-guard/` | The limits while a job runs |
 | `web/backend/jobs.py` | Runs the jobs at their time and tells you |
 | `web/src/chat/SideChat.tsx` | The chat beside a page |
+| `web/backend/soon.py` | Calendar and bills beside the to-dos |
 | `web/backend/planner.py`, `web/src/pages/PlannerPage.tsx`, `web/src/pages/planner/` | The page |
 | `tests/test_planner.py`, `tests/test_reminders.py`, `tests/test_jobs.py` | The tests |

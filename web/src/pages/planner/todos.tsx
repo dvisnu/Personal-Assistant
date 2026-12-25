@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Bell, Check, ChevronDown, Clock, Plus, Repeat, SlidersHorizontal, Tag as TagIcon, Trash2, type LucideIcon } from "lucide-react";
+import { Link } from "react-router";
+import { Bell, CalendarDays, Check, ChevronDown, Clock, Plus, ReceiptText, Repeat, SlidersHorizontal, Tag as TagIcon, Trash2, Wallet, type LucideIcon } from "lucide-react";
 import type { Todo, TodoFields } from "../../api/types";
 import { useApi } from "../../lib/context";
 import { cn } from "../../lib/format";
-import { useKept, useStored } from "../../lib/query";
+import { useKept, usePoll, useQuery, useStored } from "../../lib/query";
 import { Button, Card, Empty, IconButton, Spinner } from "../../components/ui";
 import { Chip } from "../finance/parts";
 import { addDays, bellName, dayName, usePlanner } from "./use";
@@ -39,8 +40,38 @@ export function Todos() {
           <Card className="overflow-hidden"><ul>{all.map((t) => <Row key={t.id} t={t} short={name === "Today" || name === "Tomorrow"} />)}</ul></Card>
         </section>
       ))}
+      {!list && <AlsoSoon />}
       <Done list={list} />
     </>
+  );
+}
+
+// ---------------------------------------------------------------- from Calendar and Finance
+
+function AlsoSoon() {
+  const { api } = useApi();
+  const { state: s } = usePlanner();
+  const { data, error, reload } = useQuery("planner.soon", () => api.planner.soon(), { version: s.today });
+  usePoll(reload, 5 * 60_000);
+  const problem = error ?? (data?.calendar && data.calendar !== "off" ? data.calendar : "");
+  if (!data?.items.length && !problem) return null; // nothing to show, or no calendar connected: the Connections page is the place for that
+  return (
+    <section aria-label="Also coming up">
+      <h2 className="mb-1.5 flex flex-wrap items-baseline gap-x-2 px-1 font-semibold">Also coming up<span className="text-[13px] font-normal text-muted">the next 7 days, from Calendar and Finance</span></h2>
+      {problem && <p className="mb-1.5 px-1 text-[13px] text-muted [overflow-wrap:anywhere]">Your calendar couldn't be read. {problem}</p>}
+      {!!data?.items.length && <Card className="overflow-hidden"><ul>{data.items.map((x, i) => {
+        const Icon = x.kind === "event" ? CalendarDays : x.kind === "bill" ? ReceiptText : Wallet;
+        const when = `${dayName(x.date, s.today)}${x.until ? ` until ${dayName(x.until, s.today).replace(/^To/, "to")}` : ""}${x.time && `, ${x.time}`}${x.end ? ` to ${x.end}` : ""}`;
+        const row = <>
+          <Icon size={18} className="mt-0.5 shrink-0 text-muted" aria-hidden />
+          <span className="grid min-w-0 flex-1 gap-0.5"><span className="font-medium [overflow-wrap:anywhere]">{x.title}</span>
+            <span className="flex flex-wrap gap-x-3 text-[13px] text-muted"><span className={cn(x.late && "text-danger")}>{x.late && "Not paid yet: "}{when}</span>{[x.where, x.from].filter(Boolean).map((w) => <span key={w} className="[overflow-wrap:anywhere]">{w}</span>)}</span></span>
+          {x.amount && <span className="shrink-0 tabular-nums">{x.amount}</span>}
+        </>;
+        const look = "flex gap-3 px-4 py-2.5";
+        return <li key={i} className="border-t border-line first:border-0">{x.kind === "event" ? <div className={look}>{row}</div> : <Link to="/finance" className={cn(look, "transition-colors hover:bg-subtle/60")}>{row}</Link>}</li>;
+      })}</ul></Card>}
+    </section>
   );
 }
 

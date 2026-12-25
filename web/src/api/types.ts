@@ -126,6 +126,12 @@ export interface TodoFields {
 }
 export interface Todo extends TodoFields { id: number; note: string; /** When you ticked it off. */ done: string | null }
 export interface PlannerState { version: string; today: string; now: string; todos: Todo[]; done: Todo[]; doneTotal: number; lists: string[]; repeats: string[]; reach: Reach; jobs: Job[]; /** Why a job that is due can't start, or "". */ jobsWaiting: string }
+/** From Google Calendar and the money notebook (web/backend/soon.py): the next 7 days. */
+export interface Soon {
+  items: { kind: "event" | "bill" | "income"; title: string; date: string; time: string; end?: string; /** Its last day, if it goes on for days. */ until?: string; where?: string; /** Another calendar's name. */ from?: string; amount?: string; late?: boolean }[];
+  /** "" = read, "off" = not connected, otherwise why it couldn't be read. */
+  calendar: string;
+}
 /** How reminders get to you. */
 export interface Reach { pc: boolean; email: boolean; /** A Resend key is saved. */ resend: boolean; to: string; /** Emails waiting at Resend. */ waiting: number; autostart: boolean; problems: { pc?: string; email?: string } }
 /** Something Argus does by itself at its time (plugins/planner/jobs.py). */

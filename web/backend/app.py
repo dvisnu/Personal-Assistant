@@ -17,6 +17,7 @@ from .drive import ConnectError, Drive
 from .finance import Finance
 from .hermes import Hermes, HermesError
 from .models import Models, ModelsError
+from .soon import soon
 from .planner import Planner
 from .search import Search
 from .storage import Storage
@@ -306,6 +307,11 @@ async def finance_do(action: str, body: dict[str, Any]):
 @app.get("/api/planner")
 async def planner_state():
     return await run(planner.state)
+
+
+@app.get("/api/planner/soon")
+async def planner_soon():
+    return await run(soon, finance.book)
 
 
 @app.post("/api/planner/{action}")

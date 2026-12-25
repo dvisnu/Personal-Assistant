@@ -719,6 +719,7 @@ export const mockApi: Api = {
     },
   },
   planner: { // made-up to-dos; nothing can be changed here
+    soon: () => { const d = new Date(now().getTime() + 86_400_000), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; return delay({ calendar: "", items: [{ kind: "event", title: "Lab", date: day, time: "10:00", end: "11:30", where: "Room 4" }, { kind: "bill", title: "Phone", date: day, time: "", amount: "₹299.00" }] }); },
     state: () => {
       const day = (n: number) => { const d = now(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
       const todo = (id: number, title: string, date: string | null, time = "", list = "Personal", rep = "", repeats = ""): Todo =>

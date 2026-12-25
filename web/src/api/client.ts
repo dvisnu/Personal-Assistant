@@ -1,5 +1,5 @@
 import type {
-  AgentInfo, CalendarStatus, ChatSummary, DeleteResult, DriveStatus, FileContent, FileEntry, FinanceState, MoneyEntry, PlannerDone, PlannerState,
+  AgentInfo, CalendarStatus, ChatSummary, DeleteResult, DriveStatus, FileContent, FileEntry, FinanceState, MoneyEntry, PlannerDone, PlannerState, Soon,
   AwsCosts, Guard, IndexStatus, LatestRun, Message, ModelsState, RunEvent, SearchHit, SearchMode, Skill, SystemStatus, TrashItem,
 } from "./types";
 
@@ -54,6 +54,7 @@ export interface Api {
   };
   planner: {
     state(): Promise<PlannerState>;
+    soon(): Promise<Soon>;
     /** Every change, by name (web/backend/planner.py). Most answer with `change`, the number undo takes. */
     act<T = PlannerDone>(action: string, body: Record<string, unknown>): Promise<T>;
   };
@@ -200,6 +201,7 @@ export const liveApi: Api = {
   },
   planner: {
     state: () => call("GET", "/api/planner"),
+    soon: () => call("GET", "/api/planner/soon"),
     act: (action, body) => call("POST", `/api/planner/${action}`, body),
   },
   agents: {
