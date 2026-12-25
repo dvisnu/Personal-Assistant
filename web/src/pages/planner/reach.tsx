@@ -91,7 +91,7 @@ function KeyForm({ first, to: old, busy, onSave, onCancel }: { first: boolean; t
       )}
       {first && <a href="https://resend.com/api-keys" target="_blank" rel="noreferrer" className="inline-flex w-fit items-center gap-1 font-medium underline underline-offset-3">Open Resend<ExternalLink size={12} aria-hidden /></a>}
       <Field id="r-key" label="Resend API key" hint={first ? "Kept only on this PC." : "Leave it empty to keep the key you have."}><input id="r-key" type="password" autoComplete="off" spellCheck={false} className={inputClass} value={key} disabled={busy} onChange={(e) => setKey(e.target.value)} /></Field>
-      <Field id="r-to" label="Address of your Resend account" hint="Without a web domain of your own, Resend only delivers there."><input id="r-to" type="email" autoComplete="email" className={inputClass} value={to} disabled={busy} onChange={(e) => setTo(e.target.value)} /></Field>
+      <Field id="r-to" label="Address of your Resend account" hint="Your reminders go to this address. You don't need a web domain."><input id="r-to" type="email" autoComplete="email" className={inputClass} value={to} disabled={busy} onChange={(e) => setTo(e.target.value)} /></Field>
       <div className="flex gap-2"><Button type="submit" variant="primary" disabled={!ready || busy}>{busy && <Spinner className="h-3.5 w-3.5" />}{busy ? "Checking…" : "Check and save"}</Button><Button disabled={busy} onClick={onCancel}>Cancel</Button></div>
     </form>
   );
