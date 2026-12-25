@@ -446,14 +446,14 @@ class Runner(Base):
         from backend.config import planner_book
         rem = Reminders(planner_book.Planner(self.home / "storage", now=lambda: self.clock), lambda title, lines, url, snooze: self.shown.append((title, *lines, url)), lambda: None,
                         lambda to, subject, text: self.mails.append((subject, text)))
-        self.broken = None
+        self.broken, self.safe = None, True
 
         def send(mail):
             if self.broken:
                 raise RuntimeError(self.broken)
             self.sent.append(mail)
             return f"Sent '{mail['subject']}'"
-        self.j = J.Jobs(rem, self.home, FakeHermes(G.Guard(self.home)), send, now=lambda: self.clock)
+        self.j = J.Jobs(rem, self.home, FakeHermes(G.Guard(self.home)), send, guarded=lambda home: self.safe, now=lambda: self.clock)
         self.h = self.j.hermes
 
     def go(self, at, rounds=3):
@@ -523,6 +523,31 @@ class Runner(Base):
         self.assertIn("Hermes", self.j.state()["jobs_waiting"])
         self.h.up = True
         self.assertEqual(self.go(datetime(2026, 12, 25, 14, 10)), ["done"])
+
+    def test_no_guard_no_job(self):
+        self.add(NEWS)
+        self.safe, self.h.script = False, [{"type": "run.completed", "text": "ok"}]
+        self.assertEqual(self.go(datetime(2026, 12, 25, 14, 0)), ["queued"])
+        self.assertEqual((self.h.orders, "guard" in self.j.state()["jobs_waiting"]), ([], True))
+
+    def test_is_the_guard_running(self):
+        import os
+        homes = [self.home, self.home / "profiles" / "email"]
+        self.assertFalse(J.guarded(self.home))
+        for h in homes:
+            (h / "plugins" / "job-guard").mkdir(parents=True)
+            for f in ("__init__.py", "guard.py"):
+                (h / "plugins" / "job-guard" / f).write_text("x")
+                os.utime(h / "plugins" / "job-guard" / f, (1000, 1000))
+            (h / "config.yaml").write_text("plugins:\n  enabled: [job-guard]\n")
+        (self.home / "gateway.pid").write_text("1")
+        os.utime(self.home / "gateway.pid", (2000, 2000))
+        self.assertTrue(J.guarded(self.home))
+        os.utime(homes[1] / "plugins" / "job-guard" / "guard.py", (3000, 3000))  # updated, Hermes not restarted
+        self.assertFalse(J.guarded(self.home))
+        os.utime(homes[1] / "plugins" / "job-guard" / "guard.py", (1000, 1000))
+        (homes[1] / "config.yaml").write_text("plugins:\n  enabled: [google-mail]\n")
+        self.assertFalse(J.guarded(self.home))
 
     def test_queued_too_long_asks(self):
         self.add(NEWS)

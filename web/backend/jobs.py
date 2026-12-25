@@ -15,6 +15,8 @@ import sqlite3
 from pathlib import Path
 from typing import Callable, Optional
 
+import yaml
+
 from .config import HERMES_HOME, mail_changes, mail_reader, mail_shared, planner_jobs
 
 logger = logging.getLogger("argus.jobs")
@@ -39,6 +41,20 @@ def cost_of(session: str, home: Path = HERMES_HOME) -> Optional[float]:
             con.close()
     except sqlite3.Error:
         return None
+
+
+def guarded(home: Path) -> bool:
+    """Is job-guard switched on in Argus AND every specialist, and was Hermes started after it was installed? (Hermes loads plugins only at
+    start.) Without it a job would have no limits, so then no task runs."""
+    try:
+        started = (home / "gateway.pid").stat().st_mtime
+        for profile in (home, *(p for p in (home / "profiles").iterdir() if (p / "config.yaml").is_file())):
+            enabled = ((yaml.safe_load((profile / "config.yaml").read_text(encoding="utf-8")) or {}).get("plugins") or {}).get("enabled") or []
+            if "job-guard" not in enabled or any((profile / "plugins" / "job-guard" / f).stat().st_mtime > started for f in ("__init__.py", "guard.py")):
+                return False
+        return True
+    except (OSError, yaml.YAMLError, AttributeError):
+        return False
 
 
 def order(job: dict, now) -> str:
@@ -66,7 +82,8 @@ Rules:
 
 
 class Jobs:
-    def __init__(self, reminders, home: Path = HERMES_HOME, hermes=None, send: Callable[[dict], str] = send_email, ready: Callable[[], bool] = lambda: True, **kw):
+    def __init__(self, reminders, home: Path = HERMES_HOME, hermes=None, send: Callable[[dict], str] = send_email, ready: Callable[[], bool] = lambda: True, guarded: Callable[[Path], bool] = guarded, **kw):
+        self.guarded = guarded
         self.book, self.guard = planner_jobs.Jobs(home, **kw), planner_jobs.guard.Guard(home)
         self.reminders, self.hermes, self.send, self.ready, self.home = reminders, hermes, send, ready, home
         self.loop: Optional[asyncio.Task] = None
@@ -110,6 +127,8 @@ class Jobs:
             self.waiting = "" if await asyncio.to_thread(self.ready) else "Pick a model for every agent on the Models page first."
             if not self.waiting and not await self.hermes.healthy():
                 self.waiting = "Hermes isn't running."
+            if not self.waiting and not await asyncio.to_thread(self.guarded, self.home):
+                self.waiting = "The guard that keeps jobs inside your yes isn't running. Run scripts/deploy.py, then restart Hermes."
             if self.waiting:
                 return
         if not await asyncio.to_thread(self.book.still_good, run):

@@ -58,7 +58,7 @@ another time, running it now from the chat). Less never asks (pause, delete). On
 - Every run gets a pass: this run, these limits, for 20 minutes. A specialist inherits the pass of the chat that called it: Hermes says which one that was
   (`subagent_start`), and if that is missing, Hermes's list of sessions knows the parent.
 - Before a tool runs, the guard compares it with the pass. Emails to somebody else, a second email, another folder: blocked, and you are told.
-- A tool the guard doesn't know is blocked. If the guard itself crashes, Hermes blocks the call.
+- A tool the guard doesn't know is blocked. If the guard itself crashes, Hermes blocks the call. If it isn't switched on in every agent, no task starts.
 - Never: commands or scripts, making or changing jobs, Gmail rules, erasing for good, deleting from the money notebook.
 - `argus-guard` keeps Argus's own tools away from the folder with the jobs and passes.
 
