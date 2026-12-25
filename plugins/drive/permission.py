@@ -20,13 +20,19 @@ test: the model asked up to three times after a no).
 
 rule_key is random on purpose: Hermes's own "session" and "always" answers are stored per rule_key,
 so they can never turn into a standing permission for Drive.
+
+A scheduled job (plugins/job-guard) got its yes when the user made it: its calls never ask. They go ahead inside that
+yes, or are blocked.
 """
 from __future__ import annotations
 
+import importlib.util
 import json
+import sys
 import threading
 import time
 import uuid
+from pathlib import Path
 from typing import Callable, Optional
 
 TICKET_SECONDS = 1800  # the user may take a while to answer
@@ -39,6 +45,25 @@ NO_YES = ("Nothing was changed: the user was already asked about a change in thi
 
 class NoPermission(RuntimeError):
     """The tool was reached without the permission step."""
+
+
+def job_guard():
+    """plugins/job-guard/guard.py for this Hermes, or None outside of Hermes (tests, the web server)."""
+    try:
+        from hermes_constants import get_routing_process_hermes_home
+    except ImportError:
+        return None
+    name = "argus_job_guard"
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parent.parent / "job-guard" / "guard.py")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        try:
+            spec.loader.exec_module(module)
+        except BaseException:
+            del sys.modules[name]
+            raise
+    return sys.modules[name].Guard(Path(get_routing_process_hermes_home()))
 
 
 def _call_key(session: str, tool: str, args: Optional[dict]) -> tuple:
@@ -63,6 +88,15 @@ class Permission:
                       plan=None, count: int = 1, people=(), covers: str = COVERS, exact: bool = False) -> Optional[dict]:
         """What Hermes should do: ask, block, or (None) go ahead under the yes already given. The
         ticket keeps the plan the prompt was written from, so what runs is what the user saw."""
+        guard = job_guard()
+        job = guard.covers(session, tool, args, people, count) if guard else None
+        if job is not None:  # a scheduled job: nobody is there to ask
+            if job:
+                return {"action": "block", "message": job}
+            with self.lock:
+                self._clean()
+                self.tickets[_call_key(session, tool, args)] = (turn or "", self.clock() + TICKET_SECONDS, plan, None)
+            return None
         request, known = (session, turn), bool(session and turn)
         with self.lock:
             self._clean()

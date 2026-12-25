@@ -121,7 +121,7 @@ export function Code({ children }: { children: ReactNode }) {
   return <code className="rounded-[5px] border border-line bg-subtle px-1 py-px font-mono text-[0.9em] [overflow-wrap:anywhere]">{children}</code>;
 }
 
-export function Card({ className, children, ...rest }: React.HTMLAttributes<HTMLElement>) {
+export function Card({ className, children, ...rest }: React.HTMLAttributes<HTMLElement> & { ref?: React.Ref<HTMLElement> }) {
   return <section className={cn("rounded-[14px] border border-line bg-surface", className)} {...rest}>{children}</section>;
 }
 

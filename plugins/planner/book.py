@@ -251,6 +251,13 @@ class Planner:
     def clear_done(self) -> dict:
         return self.delete([r["id"] for r in self._rows("SELECT id FROM todos WHERE done IS NOT NULL ORDER BY id")][:5000] or [0])
 
+    def since(self, at: str) -> dict:
+        """The changes made since then that can still be undone: after a chat answer the page offers Undo for them."""
+        start = datetime.fromisoformat(at.replace("Z", "+00:00"))
+        start = start.astimezone().replace(tzinfo=None) if start.tzinfo else start  # the browser says UTC, the notebook local time
+        rows = self._rows("SELECT id, label FROM changes WHERE undone = 0 AND at >= ? ORDER BY id DESC LIMIT 20", start.isoformat(timespec="seconds"))
+        return {"changes": rows}
+
     def undo(self, change=None) -> dict:
         """Takes back one change (the last one by default). Refuses if a to-do was changed again since: that would lose the newer change."""
         with self._open(write=True) as con:

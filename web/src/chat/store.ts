@@ -41,6 +41,8 @@ const uid = (p: string) => `${p}-local-${++ids}`;
 
 export class ChatStore {
   hooks: ChatHooks = { sent() {}, asked() {}, ended() {} };
+  /** The chat shown beside a page right now, or "". */
+  watched: () => string = () => "";
   private chats = new Map<string, ChatState>();
   private listeners = new Set<() => void>();
   private unfollow = new Map<string, () => void>();

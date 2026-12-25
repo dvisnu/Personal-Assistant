@@ -16,7 +16,7 @@ tools:
 
 # google-calendar also uses files from the drive plugin's folder, but drive itself stays off here.
 plugins:
-  enabled: [specialist-guard, google-calendar, aws-costs]
+  enabled: [specialist-guard, job-guard, google-calendar, aws-costs]
   disabled: [hermes-mobile-app-connector]
 
 # manual = the permission prompt always reaches a person. Never "off" or "smart" here.

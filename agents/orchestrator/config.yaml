@@ -35,9 +35,12 @@ skills:
 # every fs_* tool refuse in Argus itself; only the files child, with its own settings, uses them.
 # argus-guard: limits Argus itself (Lesson 19): it can't touch Hermes's own settings, and can't work
 # around a specialist that is down.
+# planner: to-dos and scheduled jobs. Argus uses these tools itself (no delegate_to): they are quick, and a job's example
+# comes from several specialists, which only Argus can ask.
+# job-guard: a scheduled job does only what the user said yes to. In EVERY profile, because plugins are per-profile.
 # Plugin CODE loads when the gateway starts: restart the gateway after changing this.
 plugins:
-  enabled: [hermes-mobile-app-connector, advanced-delegation, knowledge-base, file-ops, weather, news-feed, drive, google-calendar, google-mail, finance, argus-guard, aws-costs]
+  enabled: [hermes-mobile-app-connector, advanced-delegation, knowledge-base, file-ops, weather, news-feed, drive, google-calendar, google-mail, finance, planner, job-guard, argus-guard, aws-costs]
   # Same root as the knowledge profile (which one a call reads depends on the active profile).
   # delegate_to: in THIS profile the kb tools refuse and tell Argus to delegate. A SOUL rule
   # alone didn't stop Argus using them itself (Lesson 8.3); code does. Inside a knowledge
@@ -69,6 +72,9 @@ plugins:
     finance:
       settings:
         delegate_to: finance
+    planner:
+      settings:
+        root: "{{repo}}/storage"
 
 # Delegation: Argus picks a specialist per task. The model sees ONLY these names and
 # descriptions, so the description is the routing logic: say WHEN to use it.
@@ -90,7 +96,7 @@ delegation:
         - name: drive
           description: "The user's Google Drive: find a file, answer from it, summarise or compare Drive files, list recent ones, report duplicates and old or large files, save text as a new Doc or Sheet in any folder, make folders, edit, copy, rename, move, delete or restore Drive files, back up storage/ to Drive. Use when the user says 'my Drive', 'Google Doc', 'Google Sheet' or gives a Drive link. Not for files in storage/ (knowledge). If the user asks about their own documents without saying where, ask knowledge AND drive in one call."
         - name: calendar
-          description: "The user's Google Calendar: what's on, clashes, when they are free, when an event is; add events (also repeating, with reminders, guests or a video call), move, change or cancel them, invite people, answer invitations. Use for 'my calendar', 'am I free', 'what's on tomorrow', 'remind me on <date>', 'schedule', 'invite'."
+          description: "The user's Google Calendar: what's on, clashes, when they are free, when an event is; add events (also repeating, with reminders, guests or a video call), move, change or cancel them, invite people, answer invitations. Use for 'my calendar', 'am I free', 'what's on tomorrow', 'schedule a meeting', 'invite'. Not for 'remind me to...' (the Planner, your own planner_* tools)."
         - name: email
           description: "The user's Gmail: what's new or important, find an email, answer from it, who hasn't replied; write, send, reply and forward emails, save drafts; archive, label, star, spam, delete or restore emails, make inbox rules. Use for 'my inbox', 'my email', 'did X write', 'reply to X', 'email X', 'draft a mail'. Not for calendar events (calendar), but it finds invitations that only arrived by email."
         - name: finance

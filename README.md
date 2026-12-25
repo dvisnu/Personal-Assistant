@@ -78,7 +78,8 @@ your own Google account.
 | `plugins/google-calendar/` | `calendar_events` / `calendar_free` / `calendar_add` / `calendar_change` / `calendar_delete` / `calendar_reply`, through Google's `gwscli`. Uses the permission and safety code in `plugins/drive/`, so both folders are needed |
 | `plugins/google-mail/` | `mail_search` / `mail_read` / `mail_waiting` / `mail_list` / `mail_send` / `mail_draft` / `mail_sort` / `mail_rule`, through Google's `gwscli`. Uses the permission and safety code in `plugins/drive/`, so both folders are needed |
 | `plugins/finance/` | The 16 `money_*` tools over one notebook on this PC (`storage/.finance/`). No network code. Uses the permission code in `plugins/drive/`, so both folders are needed |
-| `plugins/planner/` | The **Planner**: to-dos in plain words, repeats and undo, in one notebook on this PC (`storage/.planner/`). No AI, no network code. The clock that reminds you is in `web/backend/reminders.py`. Plan and rules: `docs/planner.md` |
+| `plugins/planner/` | The **Planner**: to-dos in plain words, repeats and undo, in one notebook on this PC (`storage/.planner/`), and the notebook of scheduled jobs (in Hermes's folder). No network code. The clocks are in `web/backend/reminders.py` and `web/backend/jobs.py`. Plan and rules: `docs/planner.md` |
+| `plugins/job-guard/` | While a scheduled job runs, lets it do only what you said yes to: which app, which addresses, which folder, how many. In every profile |
 | `web/` | **Web UI** (React + TypeScript + Tailwind): Chat, Planner, Files, Knowledge, Finance, Agents, Models, Connections. Without the backend it runs in demo mode on a copy of the sample files |
 | `web/server.py`, `web/backend/` | **Web UI backend** (FastAPI, 127.0.0.1:8765): files + trash via `fs.py`, search via `kb.py`, chat via Hermes's API server (127.0.0.1:8642) |
 | `setup.cmd`, `scripts/setup.ps1`, `scripts/setup.py` | One-time setup: Hermes, keys, models, profiles, web page. Safe to run again |

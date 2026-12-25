@@ -1,0 +1,13 @@
+name: planner
+label: Planner
+kind: standalone
+version: 0.1.0
+author: Visnu
+description: >
+  The user's to-dos (settings.root/.planner/planner.db) and scheduled jobs (argus/jobs.db in Hermes's folder), for chat.
+  To-dos are changed at once and can be undone. A pre_tool_call hook asks before a job is made or may do more than
+  before; the card shows an example, and the tool refuses without that step. No network code. Jobs are started by the web
+  server, and plugins/job-guard holds them to the yes. Needs the files of the drive and job-guard plugins next to it.
+requires_hermes: ">=0.23.0"
+provides_tools: [planner_add, planner_find, planner_change, planner_undo, job_add, job_list, job_change]
+provides_hooks: [pre_tool_call]

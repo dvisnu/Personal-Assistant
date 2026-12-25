@@ -13,6 +13,7 @@ from . import autostart, toast
 from .config import HERMES_HOME, HOST, PORT, STORAGE, gws, planner_book, read_env
 from .finance import camel
 from .models import write_env_key
+from .jobs import Jobs
 from .reminders import Reminders
 from .resend import KEY, Resend, ResendError
 
@@ -35,15 +36,19 @@ def own_gmail(to: str, subject: str, text: str) -> None:
 
 
 class Planner:
-    def __init__(self, root: Path = STORAGE, home: Path = HERMES_HOME, notify: Callable = toast.show, make: Callable = Resend, starter=autostart, gmail: Callable = None, **kw):
+    def __init__(self, root: Path = STORAGE, home: Path = HERMES_HOME, notify: Callable = toast.show, make: Callable = Resend, starter=autostart, gmail: Callable = None, hermes=None, ready: Callable = lambda: True, send: Callable = None, **kw):
         self.book, self.env, self.make, self.starter = planner_book.Planner(root, **kw), home / ".env", make, starter
         self.reminders = Reminders(self.book, notify, self._key, gmail or own_gmail, f"http://{HOST}:{PORT}", make)
+        self.jobs = Jobs(self.reminders, home, hermes, ready=ready, **({"send": send} if send else {}), **kw)
 
     def _key(self):
         return read_env(self.env).get(KEY) or None
 
     def state(self) -> dict:
-        return camel({**self.book.state(), "reach": self.reach()})
+        return camel({**self.book.state(), **self.jobs.state(), "version": self.version(), "reach": self.reach()})
+
+    def version(self) -> str:
+        return f"{self.book.version()}.{self.jobs.book.version()}"
 
     def reach(self) -> dict:
         """How reminders get to you."""
@@ -85,18 +90,21 @@ class Planner:
         fields = {k: a[k] for k in ("title", "note", "date", "time", "remind", "rep", "list") if k in a}
         actions = {
             "read": lambda: b.read(a.get("text") or ""),
-            "version": lambda: {"version": b.version()},
+            "version": lambda: {"version": self.version()},
             "add": lambda: b.add([{**fields, **({"text": a["text"]} if a.get("text") else {})}]),
             "change": lambda: b.change(a.get("id"), fields),
             "done": lambda: b.done(a.get("ids") or [], a.get("yes") is not False),
             "delete": lambda: b.delete(a.get("ids") or []),
             "clear-done": b.clear_done,
             "undo": lambda: b.undo(a.get("change")),
+            "since": lambda: b.since(str(a.get("at") or "")),
             "ways": lambda: self._ways(a),
             "test": lambda: {"sent": self.reminders.test()["sent"], **self.reach()},
             "mail-connect": lambda: self._connect(str(a.get("key") or ""), str(a.get("to") or "")),
             "mail-disconnect": self._disconnect,
         }
+        if action.startswith("job-"):
+            return camel(self.jobs.do(action[4:], a))
         if action not in actions:
             raise ValueError(f"unknown action: {action}")
         try:

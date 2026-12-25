@@ -59,6 +59,8 @@ CASES: list[tuple[str, str | None]] = [
     ("Is my rent paid this month?", "finance"),
     ("How much did I spend on food this month?", "finance"),
     ("Can I afford a 3000 rupee pair of shoes?", "finance"),
+    ("Remind me to pay the hostel fees tomorrow at 6.", None),  # the Planner is Argus's own, not the calendar
+    ("What do I still have to do this week?", None),
     ("What's the weather?", None),  # no place named: ask, don't guess
 ]
 

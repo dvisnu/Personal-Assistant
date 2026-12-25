@@ -1,14 +1,19 @@
 import { createContext, useContext } from "react";
 import type { PlannerDone, PlannerState, Todo, TodoFields } from "../../api/types";
 
+/** A message, and the action that takes it back if the notebook's own undo doesn't. */
+export interface Said { title: string; body?: string; undo?: [action: string, body: Record<string, unknown>] }
+
 /** What every part of the Planner page needs. */
 export interface Planner {
   state: PlannerState;
   /** Does it, reloads the page and offers Undo. null = it failed, and a message said why. */
-  act: (action: string, body: Record<string, unknown>, done?: string | ((r: PlannerDone) => { title: string; body?: string })) => Promise<PlannerDone | null>;
+  act: (action: string, body: Record<string, unknown>, done?: string | Said | ((r: PlannerDone) => Said)) => Promise<PlannerDone | null>;
   /** Opens a to-do to change it. A new one without id. */
   edit: (todo: Partial<Todo>) => void;
   reload: () => Promise<void>;
+  /** Puts words into the chat beside the page. */
+  say: (text: string) => void;
 }
 export const PlannerContext = createContext<Planner | null>(null);
 export const usePlanner = () => useContext(PlannerContext)!;

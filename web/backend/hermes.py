@@ -187,8 +187,30 @@ def _mail_shape(ev: dict, desc: str, m: re.Match) -> dict:
 FINANCE = re.compile(r"(delete|change|add) (?:from|in|to) your finance notebook: '([^'\n]*)'\n")
 
 
+# How plugins/planner words its question about a job (jobs.py, describe). The text comes last, after its mark.
+JOB = re.compile(r"(schedule|change|run now) in your Planner: '([^\n]*)'\n")
+JOB_OUTSIDE = re.compile(r"^Goes to other people without asking again: .+$", re.M)
+JOB_TEXT = re.compile(r"\n(Text|Example):\n")
+
+
+def _job_shape(ev: dict, desc: str, m: re.Match) -> dict:
+    mark = JOB_TEXT.search(desc, m.end() - 1)
+    head, text = (desc[m.end():mark.start()], desc[mark.end():]) if mark else (desc[m.end():], "")
+    outside = JOB_OUTSIDE.search(head)
+    text = text.replace("\\u200d", "\u200d").replace("\\u200c", "\u200c")
+    return {
+        "id": str(ev.get("request_id") or ev.get("prompt_id") or ev.get("approval_id") or uuid.uuid4().hex[:12]),
+        "agent": "argus", "action": m.group(1), "path": m.group(2), "detail": re.sub(r"\n{2,}", "\n", JOB_OUTSIDE.sub("", head)).strip(),
+        **({"code": text[:MAX_CODE], "codeLabel": "Example, made just now" if mark.group(1) == "Example" else "The text"} if text else {}),
+        **({"warning": outside.group(0)} if outside else {}),
+    }
+
+
 def _approval_shape(ev: dict, agent: str) -> dict:
     desc = str(ev.get("description") or ev.get("command") or "")
+    job = JOB.match(desc)
+    if job:
+        return _job_shape(ev, desc, job)
     finance = FINANCE.match(desc)
     if finance:
         return {
@@ -280,9 +302,12 @@ class Hermes:
         chats = [self._summary(s) for s in items or [] if s.get("id") or s.get("session_id")]
         return sorted(chats, key=lambda c: c["updated"], reverse=True)
 
-    async def create_chat(self) -> dict:
+    async def create_chat(self, hidden: bool = False) -> dict:
+        """hidden: not in the list of chats (scheduled jobs)."""
         data = await self._json("POST", "/api/sessions", json={})  # titles must be unique: set on first message
         s = data.get("session", data) if isinstance(data, dict) else {}
+        if hidden:
+            await self._json("PATCH", f"/api/sessions/{s.get('id') or s.get('session_id')}", json={"hidden": True})
         return self._summary(s)
 
     async def history(self, chat_id: str) -> list[dict]:
@@ -329,7 +354,7 @@ class Hermes:
 
     # ---------------------------------------------------------------- runs
 
-    async def start_run(self, chat_id: str, text: str) -> str:
+    async def start_run(self, chat_id: str, text: str, title: str = "") -> str:
         data = await self._json("POST", "/v1/runs", json={"input": text, "session_id": chat_id},
                                 headers={"Idempotency-Key": uuid.uuid4().hex})
         run_id = data.get("run_id") or data.get("id")
@@ -339,7 +364,7 @@ class Hermes:
             del self.runs[old]
         asyncio.create_task(self._pump(run))
         # name the chat after its first message, like the demo does
-        asyncio.create_task(self._title(chat_id, text))
+        asyncio.create_task(self._title(chat_id, title or text))
         return run_id
 
     async def _title(self, chat_id: str, text: str):

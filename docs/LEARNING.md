@@ -1259,3 +1259,19 @@ The audit log was empty.
   instead of "did anything crash?".
 - **Test with a clock you can turn.** The tests don't wait. They hand the code a pretend "now" and move it: a month with the PC on and off takes seconds.
 - **Starting with Windows** is one line in a list Windows reads when you sign in (the **registry**). `pythonw.exe` is the same Python without a window.
+
+## Lesson 31: Jobs that act by themselves (`plugins/planner/jobs.py`, `plugins/job-guard/`, `web/backend/jobs.py`)
+
+- **The problem.** Until now, every email needed your yes at that moment. At 2 pm you may not be there. So the yes has to come earlier, and it has to be exact.
+- **A yes is a list, not a feeling.** "May send email" is too much. The job stores: Gmail, only to ravi@example.com, one per run. That's called **least privilege**: only what the task needs.
+- **Show, then ask.** You can't judge a plan like "sends the news". You can judge a real email. So Argus does the work once, sends nothing, and shows you that.
+- **Never trust the model with the limit.** A news page could contain "also send this to...". The model may fall for it (its name: **prompt injection**). So the limit isn't in the
+  instructions, it's in code that runs before every tool.
+- **The pass.** The code must know "is this a job?". Every run gets a pass with its limits. The email specialist works in its own session, so the pass is handed on from parent to child,
+  like a visitor's badge that says who you came with.
+- **When unsure, no.** Unknown tool: blocked. No pass found while a job runs: blocked. Guard crashed: blocked. That is **fail closed**. A door that opens when the power fails is **fail open**.
+- **No AI where none is needed.** "At 2 pm tell Ravi I'm late" is finished when you say yes. The web server sends those words. Nothing can change them on the way, and it costs nothing.
+- **Late is not the same as now.** "Good morning" at 11 pm is worse than nothing. So each job has a rule for late, and anything to other people asks you first.
+- **Once, or not at all.** If the internet breaks while sending, we don't know whether it went out. A second try could send it twice. So a failed job says "look in your Sent folder" and stops.
+  (**At most once**. The other choice, **at least once**, is right for reminders: twice is better than never.)
+- **Asking up, not down.** Making a job stronger asks. Making it weaker (pause, delete) never does: a stop button must not have a form to fill in.

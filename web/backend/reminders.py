@@ -213,6 +213,19 @@ class Reminders:
                 else:
                     self.book.drop_mail(m["key"])
 
+    def tell(self, title: str, line: str, path: str, text: str = "") -> None:
+        """Something about a scheduled job. With a text it also comes by email. Both ways off: the page still shows it."""
+        ways = self.ways()
+        with self.lock:
+            if ways["pc"]:
+                try:
+                    self.notify(title, [line], f"{self.page}{path}", False)
+                    self.problem["pc"] = None
+                except ToastError as exc:
+                    self.problem["pc"] = str(exc)
+            if text and ways["email"]:
+                self.mail(title, text, uuid.uuid4().hex)
+
     # ---------------------------------------------------------------- the page
 
     def test(self) -> dict:

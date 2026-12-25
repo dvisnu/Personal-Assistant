@@ -182,8 +182,9 @@ function ApprovalCard({ approval, onDecide }: { approval: Approval; onDecide: (a
   const what = <><b className="font-semibold">{approval.action}</b> <Code>{approval.path}</Code></>;
   const text = (
     <>
+      {approval.codeLabel && <div className="text-[13px] font-semibold text-muted">{approval.codeLabel}</div>}
       {approval.code && (
-        <pre tabIndex={0} aria-label={approval.agent === "email" ? "The email" : "What would run"} className="max-h-72 overflow-auto whitespace-pre-wrap rounded-lg border border-line bg-surface p-3 font-mono text-[13px] [overflow-wrap:anywhere]">{approval.code}</pre>
+        <pre tabIndex={0} aria-label={approval.codeLabel ?? (approval.agent === "email" ? "The email" : "What would run")} className="max-h-72 overflow-auto whitespace-pre-wrap rounded-lg border border-line bg-surface p-3 font-mono text-[13px] [overflow-wrap:anywhere]">{approval.code}</pre>
       )}
       <div className="whitespace-pre-line text-muted [overflow-wrap:anywhere]">{approval.detail}</div>
     </>

@@ -21,7 +21,7 @@ tools:
 # knowledge-base provides the tools; specialist-guard blocks everything else when Argus
 # delegates here (children inherit Argus's tools). Both lists set explicitly (Lesson 6.2).
 plugins:
-  enabled: [specialist-guard, knowledge-base, aws-costs]
+  enabled: [specialist-guard, job-guard, knowledge-base, aws-costs]
   disabled: [hermes-mobile-app-connector]
   # The ONE folder the knowledge tools can see. No value = tools refuse (fail closed).
   # Search by meaning (embedding_model, ...) isn't set here: you pick it, or switch it off, on the Models page.

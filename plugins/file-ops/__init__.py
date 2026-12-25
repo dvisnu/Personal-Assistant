@@ -17,8 +17,10 @@ HAVE them (a child only gets tools its parent has, Lesson 8.1) but not use them 
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import logging
+import sys
 from pathlib import Path
 
 from . import fs, sidedoor
@@ -118,6 +120,17 @@ FS_DELETE = _schema(
     {"path": {"type": "string", "description": PATH_HINT}}, ["path"])
 
 
+def _job_guard():
+    """The permission code in plugins/drive knows how to find it."""
+    name = "file_ops_shared_permission"
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parent.parent / "drive" / "permission.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        sys.modules[name] = module
+    return sys.modules[name].job_guard()
+
+
 def register(ctx) -> None:
     def fs_list(args, **kw):
         return _run(lambda: _store(ctx).list(args.get("folder") or "", bool(args.get("recursive"))))
@@ -168,6 +181,10 @@ def register(ctx) -> None:
         request = store.approval_request(tool_name, args or {})
         if request is None:
             return None
+        guard = _job_guard()
+        job = guard.covers(kw.get("session_id") or "", tool_name, args) if guard else None
+        if job is not None:  # a scheduled job got its yes when the user made it: nobody is there to ask
+            return {"action": "block", "message": job} if job else None
         message, rule_key = request
         return {"action": "approve", "message": message, "rule_key": rule_key}
 

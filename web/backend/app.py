@@ -27,7 +27,7 @@ hermes = Hermes()
 drive = Drive()
 models = Models(on_embedding=search.reload)
 finance = Finance(ask=lambda system, messages: models.ask("finance", system, messages), model=lambda: models.name_of("finance"))
-planner = Planner()
+planner = Planner(hermes=hermes, ready=models.ready)
 DIST = REPO / "web" / "dist"
 
 
@@ -43,8 +43,10 @@ STAMP = _files_stamp()
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     planner.reminders.start()
+    planner.jobs.start()
     yield
     planner.reminders.close()
+    await planner.jobs.close()
     drive.cancel()  # don't leave a half-finished sign-in waiting
     await hermes.close()
 

@@ -125,9 +125,24 @@ export interface TodoFields {
   repeats: string;
 }
 export interface Todo extends TodoFields { id: number; note: string; /** When you ticked it off. */ done: string | null }
-export interface PlannerState { version: number; today: string; now: string; todos: Todo[]; done: Todo[]; doneTotal: number; lists: string[]; repeats: string[]; reach: Reach }
+export interface PlannerState { version: string; today: string; now: string; todos: Todo[]; done: Todo[]; doneTotal: number; lists: string[]; repeats: string[]; reach: Reach; jobs: Job[]; /** Why a job that is due can't start, or "". */ jobsWaiting: string }
 /** How reminders get to you. */
 export interface Reach { pc: boolean; email: boolean; /** A Resend key is saved. */ resend: boolean; to: string; /** Emails waiting at Resend. */ waiting: number; autostart: boolean; problems: { pc?: string; email?: string } }
+/** Something Argus does by itself at its time (plugins/planner/jobs.py). */
+export interface Job {
+  id: number; title: string;
+  /** What Argus works out each time, or "" for a finished email. */
+  task: string; email: { to: string[]; cc: string[]; bcc: string[]; subject: string; body: string } | null;
+  example: string; mayWords: string[];
+  /** Everybody else it writes to. */
+  outside: string[];
+  tell: "full" | "short"; date: string; time: string; rep: string; repeats: string; next: string | null; state: "on" | "paused" | "done" | "deleted"; runs: JobRun[];
+}
+export interface JobRun {
+  id: number; jobId: number; due: string; started: string | null; ended: string | null; text: string; problem: string; did: string[]; /** USD, estimated. */ cost: number | null;
+  /** check: done, but it wanted more than you allowed. asks: it is late and waits for your answer. */
+  state: "queued" | "running" | "done" | "check" | "failed" | "asks" | "missed" | "skipped";
+}
 export interface PlannerDone { change?: number | null; todos?: Todo[]; next?: Todo[]; deleted?: string[] }
 
 // ---------- Finance ----------
@@ -430,11 +445,13 @@ export interface Delegation {
 export interface ApprovalRequest {
   id: string;
   agent: AgentId;
-  action: "delete" | "overwrite" | "create" | "rename" | "move" | "rename and move" | "copy" | "edit" | "back up" | "restore" | "run" | "add" | "change" | "send" | "save as a draft" | "sort" | "add a rule" | "answer YES" | "answer NO" | "answer MAYBE";
+  action: "delete" | "overwrite" | "create" | "rename" | "move" | "rename and move" | "copy" | "edit" | "back up" | "restore" | "run" | "add" | "change" | "send" | "save as a draft" | "sort" | "add a rule" | "answer YES" | "answer NO" | "answer MAYBE" | "schedule" | "run now";
   path: string;
   detail: string;
   /** The full script or command for "run", or the full text of an email: what a yes would really start or send. */
   code?: string;
+  /** What `code` is, if it needs saying: "Example, made just now". */
+  codeLabel?: string;
   /** Something that can't be taken back: who Google will email. */
   warning?: string;
 }

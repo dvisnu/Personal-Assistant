@@ -8,9 +8,9 @@ when you set it up (instead of asking at run time), and there is a chat beside t
 | 1 | Prove the risky parts | Partly: see below |
 | 2 | To-dos | Built |
 | 3 | Reminders: notification, email, starting with Windows | Built. Real Resend emails are not tried yet: that needs the user's key |
-| 4 | The chat beside the page, and the main chat | Next |
-| 5 | Jobs that report to you | |
-| 6 | Jobs that act: send, change, move, trash | |
+| 4 | The chat beside the page, and the main chat | Built |
+| 5 | Jobs that report to you | Built |
+| 6 | Jobs that act: send, change, move, trash | Built |
 | 7 | Calendar and bills beside the to-dos, Google Tasks if a test works | |
 
 ## To-dos
@@ -30,14 +30,48 @@ when you set it up (instead of asking at run time), and there is a chat beside t
 - **No key, or Resend fails:** your own Gmail sends it, from you to you. This never asks, because it can only go to your own address.
 - **Start with Windows:** one entry in the list Task Manager shows under Startup apps. start.cmd then only opens the page, and restarts Argus if its files were updated.
 
-## Jobs: the rules for steps 5 and 6
+## The chat
 
-- One yes per job covers all its runs. The yes names what the job may do: which addresses, what kind of change, where, at most how many.
-- Code compares every action with that yes, inside the tool too: Hermes lets an action through if a plugin's check crashes.
-- A job's specialist is traced by Hermes's `subagent_start` event (parent and child session). An action that can't be traced to its job is refused.
-- When you set up a job that writes something, Argus makes an example. You say ok or not. After that it runs by itself.
-- An email to somebody else that is more than 1 hour late asks first. After a timeout nothing is sent again.
-- Never: commands or scripts, making or changing jobs, deleting for good, paying.
+- The chat beside the page is a normal Argus chat: the same one is in your chat list. So both can do the same things.
+- To-dos are saved at once, without asking. The page offers Undo after every answer that changed one, wherever you are.
+- Argus uses the Planner itself (`planner_*`, `job_*`), without a specialist.
+
+## Scheduled jobs
+
+Two kinds:
+
+| Kind | Example | At its time |
+|---|---|---|
+| A finished email | "At 2 pm tell Ravi I'm late" | The web server sends exactly that text. No AI, so nothing can be made up |
+| A task | "Every day at 2 pm find the news and mail it to Ravi" | Argus works it out with its specialists |
+
+**Setting one up.** For a task, Argus first does the work once without sending or changing anything. That example is on the permission card, together with
+what the job may do. Without an example the tool refuses.
+
+**One yes covers all runs.** The yes names the app, what it may do, the addresses or the folder, and how many per run. More needs a new yes (a new job, switching it back on,
+another time, running it now from the chat). Less never asks (pause, delete). On the page you press the button yourself, so nothing asks.
+
+**The guard** (`plugins/job-guard`, in every profile):
+
+- Every run gets a pass: this run, these limits, for 20 minutes. A specialist inherits the pass of the chat that called it: Hermes says which one that was
+  (`subagent_start`), and if that is missing, Hermes's list of sessions knows the parent.
+- Before a tool runs, the guard compares it with the pass. Emails to somebody else, a second email, another folder: blocked, and you are told.
+- A tool the guard doesn't know is blocked. If the guard itself crashes, Hermes blocks the call.
+- Never: commands or scripts, making or changing jobs, Gmail rules, erasing for good, deleting from the money notebook.
+- `argus-guard` keeps Argus's own tools away from the folder with the jobs and passes.
+
+**Late.** Jobs run only while this PC is on.
+
+| How late | What happens |
+|---|---|
+| Up to 1 hour | It runs |
+| Over 1 hour, and it writes to other people | It waits for you: Do it now, or Skip it |
+| Over 12 hours, happens once | It waits for you |
+| Over 12 hours, repeats | Missed. The next one comes at its time |
+
+**Limits:** one job at a time, 20 minutes per run, 20 runs a day over all jobs. Nothing is ever tried again by itself: after a timeout an email may have gone out all the same.
+
+**The result** comes as a notification and an email to yourself. A finished email that went out only gives a notification. Every run, with what it really did, is on the page.
 
 ## Files
 
@@ -48,5 +82,10 @@ when you set it up (instead of asking at run time), and there is a chat beside t
 | `plugins/planner/book.py` | The notebook: to-dos, undo, which reminders are due |
 | `web/backend/reminders.py` | The clock |
 | `web/backend/toast.py`, `resend.py`, `autostart.py` | Notification, email, starting with Windows |
+| `plugins/planner/jobs.py` | The notebook of jobs: times, what is due, what was allowed |
+| `plugins/planner/__init__.py` | The chat tools and the permission card |
+| `plugins/job-guard/` | The limits while a job runs |
+| `web/backend/jobs.py` | Runs the jobs at their time and tells you |
+| `web/src/chat/SideChat.tsx` | The chat beside a page |
 | `web/backend/planner.py`, `web/src/pages/PlannerPage.tsx`, `web/src/pages/planner/` | The page |
-| `tests/test_planner.py`, `tests/test_reminders.py` | The tests |
+| `tests/test_planner.py`, `tests/test_reminders.py`, `tests/test_jobs.py` | The tests |

@@ -80,8 +80,21 @@ function ChatsProvider({ children }: { children: ReactNode }) {
 
   // What a run does while you may be looking at something else.
   useEffect(() => {
-    const away = (id: string) => here.current !== `/chat/${id}`;
+    const away = (id: string) => here.current !== `/chat/${id}` && store.watched() !== id;
     const open = (id: string) => ({ label: "Open", run: () => void navigate(`/chat/${id}`) });
+    /** To-dos are changed in chat without asking. So Undo is offered, wherever you are. */
+    async function offerUndo(since: string) {
+      const { changes } = await api.planner.act<{ changes: { id: number; label: string }[] }>("since", { at: since }).catch(() => ({ changes: [] }));
+      if (!changes.length) return;
+      toast({ title: changes.length === 1 ? changes[0].label : `${changes.length} changes in your Planner`, action: { label: "Undo", run: async () => {
+        try {
+          for (const c of changes) await api.planner.act("undo", { change: c.id });
+          toast({ title: "Undone" });
+        } catch (e) {
+          toast({ title: "Couldn't undo it", body: errorText(e), tone: "error" });
+        }
+      } } });
+    }
     store.hooks = {
       sent(id, text) {
         const title = text.length > 42 ? `${text.slice(0, 40).trimEnd()}…` : text;
@@ -97,10 +110,11 @@ function ChatsProvider({ children }: { children: ReactNode }) {
         const d = reply.delegation;
         if (reply.report?.done.length || [d?.agent, ...(d?.also ?? [])].some((a) => a === "files" || a === "finance")) storageChanged(); // finance: exports
         void refresh();
+        if (store.get(id).run?.steps.some((s) => s.tool.startsWith("planner_"))) void offerUndo(reply.at);
         if (away(id)) toast({ title: reply.status === "error" ? "Argus couldn't finish" : "Argus answered", body: reply.error, tone: reply.status === "error" ? "error" : "default", action: open(id) });
       },
     };
-  }, [store, navigate, toast, refresh, storageChanged]);
+  }, [api, store, navigate, toast, refresh, storageChanged]);
 
   const value = useMemo(() => ({ chats, error, store, refresh, emptyChat, newChat }), [chats, error, store, refresh, emptyChat, newChat]);
   return <ChatsContext.Provider value={value}>{children}</ChatsContext.Provider>;

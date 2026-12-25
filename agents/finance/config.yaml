@@ -16,7 +16,7 @@ tools:
 
 # finance also uses permission.py from the drive plugin's folder, but drive itself stays off here.
 plugins:
-  enabled: [specialist-guard, finance, aws-costs]
+  enabled: [specialist-guard, job-guard, finance, aws-costs]
   disabled: [hermes-mobile-app-connector]
   # The notebook is <root>/.finance/finance.db; statements are read from, and reports written to, this folder only.
   entries:

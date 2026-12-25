@@ -1,0 +1,12 @@
+name: job-guard
+label: Job Guard
+kind: standalone
+version: 0.1.0
+author: Visnu
+description: >
+  Holds a scheduled job to what the user said yes to. The web server writes a pass for every run (which addresses,
+  what kind of change, where, how many) into Hermes's own folder, where no tool of Argus can write. Every tool call of
+  that run, also inside a specialist, is compared with the pass. Anything else is blocked. Outside of a job's run it
+  does nothing, except that Hermes's own cron tool stays off: it would run without a pass. Enabled in EVERY profile.
+requires_hermes: ">=0.23.0"
+provides_hooks: [pre_tool_call, post_tool_call, subagent_start]

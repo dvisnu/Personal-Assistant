@@ -38,6 +38,7 @@ _load_package("drive_plugin", PLUGINS / "drive")
 _load_package("aws_costs", PLUGINS / "aws-costs")
 _load_package("finance_core", PLUGINS / "finance")
 _load_package("planner_core", PLUGINS / "planner")
+_load_package("google_mail", PLUGINS / "google-mail")
 _load_package("argus_models", REPO / "models")
 fs = importlib.import_module("file_ops.fs")
 docx = importlib.import_module("file_ops.docx")
@@ -50,6 +51,8 @@ ledger = importlib.import_module("aws_costs.ledger")  # every AWS call, for the 
 finance_money, finance_book, finance_reports, finance_insights, finance_statement, finance_export = (
     importlib.import_module(f"finance_core.{name}") for name in ("money", "book", "reports", "insights", "statement", "export"))
 planner_book = importlib.import_module("planner_core.book")
+planner_jobs = importlib.import_module("planner_core.jobs")
+mail_changes, mail_reader, mail_shared = (importlib.import_module(f"google_mail.{name}") for name in ("changes", "reader", "shared"))
 registry = importlib.import_module("argus_models.registry")  # which model each agent uses
 
 
