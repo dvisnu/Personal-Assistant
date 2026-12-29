@@ -61,7 +61,7 @@ export function ReachDialog({ onClose }: { onClose: () => void }) {
           {r.pc && r.problems.pc && <Notice role="alert" className="w-full text-ink">{r.problems.pc}</Notice>}
         </Way>
         <Way icon={Mail} title="Email" on={r.email} busy={!!busy} onChange={(email) => void act("ways", { email })}>
-          {r.resend ? <span>From Argus, through Resend, to <b className="font-medium text-ink [overflow-wrap:anywhere]">{r.to}</b>. {r.waiting > 0 ? `${r.waiting} waiting there, so they arrive with the PC off too.` : "Handed over a week ahead, so they arrive with the PC off too."}</span>
+          {r.resend ? <span>From Argus, through Resend, to <b className="font-medium text-ink [overflow-wrap:anywhere]">{r.to}</b>. {r.ahead === false ? "Sent at their time, so this PC must be on: Resend couldn't cancel a waiting email in the first check." : r.waiting > 0 ? `${r.waiting} waiting there, so they arrive with the PC off too.` : "Handed over a week ahead, so they arrive with the PC off too."}</span>
             : <span>Without a Resend key, your own Gmail sends it to yourself, only while this PC is on, and only if Gmail is connected.</span>}
           {r.email && r.problems.email && <Notice role="alert" className="w-full text-ink">{r.problems.email}</Notice>}
           {form ? <KeyForm first={!r.resend} to={r.to} busy={busy === "mail-connect"} problem={refused} onCancel={() => { setForm(false); setRefused(null); }} onSave={async (key, to) => { if (await act("mail-connect", { key, to }, () => ({ title: "Connected", body: `A first email is on its way to ${to}` }))) setForm(false); }} />

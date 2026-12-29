@@ -26,6 +26,7 @@ class FakeResend:
 
     def __init__(self, now):
         self.now, self.mails, self.fail, self.calls, self.keys = now, {}, None, 0, {}
+        self.stuck = False  # Resend says "Email is not scheduled" and keeps it
 
     def __call__(self, key):
         self.key = key
@@ -48,12 +49,15 @@ class FakeResend:
             self.keys[once] = number
         return number
 
-    def cancel(self, number):
+    def cancel(self, number, tries=3):
         self._check()
         m = self.mails[number]
         if m["at"] <= self.now():
-            raise resend.ResendError("already sent", 422)
+            return "delivered"
+        if self.stuck:
+            return "scheduled"
         m["cancelled"] = True
+        return "canceled"
 
     def arrived(self):
         return [m for m in self.mails.values() if not m["cancelled"] and m["at"] <= self.now()]
@@ -262,6 +266,50 @@ class Email(Base):
         self.assertTrue(self.p.do("mail-connect", {"key": "re_ok", "to": ME})["resend"])
         self.assertIn("RESEND_API_KEY=re_ok", env.read_text(encoding="utf-8"))
         self.assertNotIn("re_ok", str(self.p.state()))
+
+    def test_a_refused_cancel_is_never_forgotten(self):
+        t = self.add("call mom tomorrow at 9")
+        self.p.reminders.look()
+        self.resend.stuck = True
+        self.p.do("change", {"id": t["id"], "time": "11:00"})
+        self.p.reminders.look()
+        self.assertEqual(len(self.resend.waiting()), 2)  # the new one is there already, the old one isn't gone yet
+        self.assertIn("keeps trying", self.p.reach()["problems"]["email"])
+        with self.assertRaises(ValueError):  # removing the key now would leave them behind
+            self.p.do("mail-disconnect", {})
+        self.resend.stuck = False
+        self.p.reminders.wake()
+        self.p.reminders.look()
+        self.assertEqual([w[0] for w in self.resend.waiting()], ["12-26 11:00"])
+        self.assertNotIn("email", self.p.reach()["problems"])
+
+    def test_no_cancelling_means_no_waiting(self):
+        self.resend.stuck = True
+        with self.assertLogs("argus.planner"):
+            self.assertFalse(self.p.do("mail-connect", {"key": "re_test", "to": ME})["ahead"])
+        self.resend.mails.clear()
+        self.add("call mom tomorrow at 9")
+        self.p.reminders.look()
+        self.assertEqual(self.resend.waiting(), [])
+        self.clock = datetime(2026, 12, 26, 9, 0)
+        self.p.reminders.look()
+        self.assertEqual(len(self.resend.arrived()), 1)
+
+    def test_cancelling_too_early(self):
+        """What the user's own Resend said on 25 December 2026: "Email is not scheduled", right after taking it."""
+        def cancel(refusals, state, code=422, tries=7):
+            slept, left = [], [refusals]
+
+            def answer(request):
+                if request.method == "GET":
+                    return httpx.Response(200, json={"last_event": state})
+                left[0] -= 1
+                return httpx.Response(code, json={"message": "Email is not scheduled"}) if left[0] >= 0 else httpx.Response(200, json={"id": "abc"})
+            return resend.Resend("re_x", httpx.Client(transport=httpx.MockTransport(answer)), slept.append).cancel("abc", tries), slept
+        for code in (400, 422):
+            self.assertEqual(cancel(2, "queued", code), ("canceled", [1, 2]))
+        self.assertEqual(cancel(99, "scheduled", tries=3), ("scheduled", [1, 2]))
+        self.assertEqual(cancel(99, "delivered"), ("delivered", []))
 
     def test_what_goes_over_the_wire(self):
         seen = []

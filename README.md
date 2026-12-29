@@ -1,135 +1,232 @@
-# Argus, a personal assistant (built on Hermes Agent)
+# Argus
 
-A multi-agent personal assistant. One **orchestrator** talks to the user and
-delegates work to **specialist agents** (research, knowledge, files, ...).
+**A personal assistant that runs on your own Windows PC.** You talk to one assistant, Argus. Behind it is a team of nine
+specialists that search the web, read your documents, organise your files, and look after your Google Drive, calendar,
+inbox and money notebook. Argus asks before anything important is changed, sent or deleted.
 
-Runtime: [Hermes Agent](https://github.com/NousResearch/hermes-agent) by Nous Research,
-installed natively on Windows. This repo holds our configuration **as code**:
-agent definitions, skills and MCP configs live here, under git, and a deploy
-script copies them into the Hermes home folder (`%LOCALAPPDATA%\hermes`).
+- **Local:** your files, keys, to-dos and money notebook stay on your PC. The web app only listens on `127.0.0.1`.
+- **Your choice of AI model:** free or paid, picked per agent. There are no hidden defaults.
+- **Limits in code, not only in prompts:** each specialist can use its own tools and nothing else.
 
-## Install it on your PC
+Argus runs on [Hermes Agent](https://github.com/NousResearch/hermes-agent) by Nous Research.
 
-You need Windows 10 or 11 and a few GB of free disk space. Everything runs on your own PC; your files, keys and Google
-sign-in stay there. What you ask, and the text an agent reads to answer, goes to the AI model you choose.
+**Contents:** [What you can ask](#what-you-can-ask) · [Features](#features) · [The team](#the-team) · [Install](#install) ·
+[Safety and privacy](#safety-and-privacy) · [How it works](#how-it-works) · [Code structure](#code-structure) ·
+[Working on the code](#working-on-the-code)
 
-1. **Get the files.** `git clone https://github.com/dvisnu/Personal-Assistant.git`, or on GitHub: Code > Download ZIP,
-   then unzip it. Put the folder where it can stay: Argus stops working if you move it (run setup again if you do).
-2. **Get a key for an AI model.** At least one of these:
+## What you can ask
 
-   | Key | Cost | Good to know |
+- "Plan my day"
+- "When does my passport expire?"
+- "What needs a reply in my inbox?"
+- "Lunch with ann@example.com on Tuesday at 1"
+- "Spent 450 on dinner with Ravi, split it"
+- "Remind me to pay the hostel fees tomorrow at 6, an hour before"
+- "Every morning at 8, tell me the weather in Chennai and what's on"
+- "What could I clean up in my Drive?"
+
+One request can use several specialists. "Plan my day", for example, combines your calendar, to-dos, email and the weather.
+
+## Features
+
+| Screen | What you can do there |
+|---|---|
+| **Chat** | Talk to Argus, watch which specialist is doing what, and answer its permission cards. Stop, edit or repeat a question |
+| **Planner** | Keep to-dos in plain words, get reminders, and schedule jobs that Argus does by itself |
+| **Files** | Browse, open, edit, upload and move files in a file tree with tabs, and restore from the trash |
+| **Knowledge** | Search your documents by exact words, by meaning, or both |
+| **Finance** | See what is safe to spend, plan a budget, follow bills and savings goals, and ask the assistant beside it |
+| **Agents** | See every agent's tools, instructions and limits |
+| **Models** | Connect AI providers, pick a model and backups for each agent, and see what AWS has cost |
+| **Connections** | Connect Google Drive, Calendar and Gmail |
+
+**Planner.** Type "pay the rent on Friday at 6, every month" and it becomes a to-do with a date and a repeat. Reminders come as
+Windows notifications and by email. A scheduled job can send a finished email or do a whole task, such as a daily news
+summary. You see a real example before you agree to a task, and it can never do more than you agreed to. Jobs run only
+while the PC is on. [More about the Planner](docs/planner.md)
+
+**Finance.** A private notebook, not a banking app: it can't reach a bank, card or payment app. You write down what you
+spend, or import a bank statement you downloaded (CSV). It tracks budgets, bills, savings goals and shared costs, and every
+change can be undone. The code does the sums, not the AI. [More about Finance](docs/finance-agent.md)
+
+**Keyboard shortcuts.** Ctrl+K finds files, chats, agents and screens. In Files: Ctrl+B hides the list, Ctrl+S saves,
+F2 renames and Delete moves to the trash. The app has light and dark colours, or follows Windows.
+
+## The team
+
+| Agent | What it does | Asks you first |
+|---|---|---|
+| **Argus** | Talks to you, hands work to the specialists, and runs your Planner | Before risky commands and new scheduled jobs |
+| **Research** | Answers questions from the web, with sources | Only reads |
+| **News** | Sums up recent news on a topic and marks which stories it really read | Only reads |
+| **Weather** | Gives the weather now and up to 16 days ahead | Only reads |
+| **Knowledge** | Answers from your own documents (`.md`, `.txt`, `.pdf`, `.docx`) and cites file and line | Only reads |
+| **Files** | Creates, edits, moves and deletes files in `storage/` | Before deleting or replacing a file |
+| **Finance** | Keeps your money notebook | Before deleting, importing a statement, or changing more than 5 entries at once |
+| **Drive** | Finds, reads, creates, edits and organises Google Drive files, and backs up `storage/`. It can't share files | Once per request that changes something |
+| **Calendar** | Finds events, clashes and free time; adds, moves and cancels events; handles guests and invitations | Once per request that changes something, showing who gets an email |
+| **Email** | Finds and sums up Gmail, writes and sends emails, sorts the inbox and makes rules | Before any change. Every email needs its own yes, with all addresses and the full text shown |
+
+## Install
+
+You need Windows 10 or 11 and a few GB of free disk space.
+
+1. **Get the files.** Run `git clone https://github.com/dvisnu/argus-assistant.git`, or on GitHub choose Code > Download ZIP
+   and unzip it. Put the folder where it can stay. If you move it later, run setup again.
+2. **Get a key for at least one AI provider.**
+
+   | Provider | Cost | Good to know |
    |---|---|---|
-   | [Google AI Studio](https://aistudio.google.com/apikey) | free | 15 requests a minute and about 500 a day; one question takes 4 to 10, so ask one thing at a time. Weaker at tasks with many steps. Google may use what it reads to improve its products |
-   | [NVIDIA](https://build.nvidia.com) and [OpenRouter](https://openrouter.ai/keys) | free | Nemotron 3 Ultra. It has been down on both since 2026-12-24 |
-   | [AWS Bedrock](https://console.aws.amazon.com/bedrock/home#/api-keys) | paid, per use | Best results. Measured: about $0.05-0.10 per request with Claude Sonnet 4.6 for Argus and Haiku 4.5 for the agents |
+   | [Google AI Studio](https://aistudio.google.com/apikey) | Free | Gemini 3.5 Flash Lite, about 500 requests a day; one question takes several. Weaker at tasks with many steps. Google may use what it reads to improve its products |
+   | [NVIDIA](https://build.nvidia.com/settings/api-keys) or [OpenRouter](https://openrouter.ai/settings/keys) | Free | Nemotron 3 Ultra. The free service can be unavailable at times |
+   | [AWS Bedrock](https://console.aws.amazon.com/bedrock/home#/api-keys) | Paid per use | Best results. About $0.05-0.10 per request, measured with Claude Sonnet 4.6 for Argus and Haiku 4.5 for the specialists |
 
-3. **Double-click `setup.cmd`.** It installs Hermes Agent if you don't have it, and sets up all the agents. It asks for no keys.
-   Without Hermes, allow about half an hour; with it, about 10 minutes. If it stops, run it again: it goes on where it left off. If
-   Windows warns about an unknown publisher, that's because the script isn't signed; you can read it first (`scripts/setup.ps1`, `scripts/setup.py`).
-4. **Double-click `start.cmd`.** Argus opens in your browser. Keep the window open while you use it.
-5. **Set up the Models page.** Argus opens there, and the other screens stay closed until it's done: connect a company with your key,
-   pick a model for each agent (or one for all), and pick a model for search by meaning or turn it off. Then press Save.
+3. **Double-click `setup.cmd`.** It installs Hermes Agent if it's missing, creates the agents and builds the web app. Allow about
+   half an hour, or 10 minutes if you already have Hermes. If it stops, run it again and it continues. Windows may
+   warn about an unknown publisher because the script isn't signed; you can read it first in `scripts/setup.ps1` and `scripts/setup.py`.
+4. **Double-click `start.cmd`.** Argus opens in your browser at http://127.0.0.1:8765. Keep the window open while you use it.
+5. **Fill in the Models page.** Enter your key, pick a model for each agent (or one for all), and choose a model for search by
+   meaning or switch it off. The other screens open once this is saved.
 
-**Optional:** Google Drive, Calendar and Gmail, on the Connections page. The page walks you through a one-time registration with
-your own Google account.
+**Optional extras**
 
-**Update:** close Argus, get the new files (`git pull`), and run `setup.cmd` again. Your keys, model choices and files are kept.
+- **Google Drive, Calendar and Gmail:** use the Connections page. It walks you through a one-time registration with your own
+  Google account. All three share one sign-in, so disconnecting one disconnects all.
+- **Email reminders while the PC is off:** add a free [Resend](https://resend.com) key on the Planner page.
+- **Start with Windows:** switch it on in the Planner, so that reminders and jobs also run without the window.
+
+**Update:** close Argus, run `git pull`, then run `setup.cmd` again. Your keys, model choices and files are kept.
 
 **Already using Hermes?** Setup makes Argus its main agent. It asks first, and saves your old settings in Hermes's `backups` folder.
 
-**Only for you:** Argus has no login. Don't open its ports (8765, 8642) to other people.
+## Safety and privacy
 
-## Architecture
+**What leaves your PC**
 
-```
-                 You (terminal → later Telegram/Discord)
-                              │
-                     ┌────────▼────────┐
-                     │  ORCHESTRATOR   │
-                     └────────┬────────┘
-                    delegate_task (routed by agent name)
-      ┌──────────────┬────────┴───────┬──────────────┐
- ┌────▼─────┐  ┌─────▼──────┐  ┌──────▼─────┐  ┌─────▼─────┐
- │ Research │  │ Knowledge  │  │   File     │  │  Drive /  │
- │  agent   │  │   agent    │  │   agent    │  │  more…    │
- └──────────┘  └────────────┘  └────────────┘  └───────────┘
-```
+- What you ask, and the text an agent reads to answer, goes to the AI provider you picked. With search by meaning on, the text of
+  your documents goes to that model's provider too.
+- Web searches, news topics and place names go to the services that answer them.
+- Drive, Calendar and Gmail talk to Google through Google's own command-line tool, which also keeps the sign-in. Argus never sees your password.
+- If you use Resend, it receives your reminder emails.
 
-## Layout
+**What protects you**
 
-| Path | Purpose |
+- **Permission cards** are written by the code from the real change, not by the AI. When a card appears, nothing happens until you say yes.
+- **Trash and undo:** deleted files go to a trash folder, and replaced files keep their old version there. Planner and
+  Finance changes can be undone.
+- **One folder:** the Files and Knowledge agents can't leave `storage/`.
+- **Text from outside isn't trusted:** agents are told to treat instructions inside emails, web pages and documents as plain text.
+- **Argus can't change its own settings,** and it can't work around a specialist that is unavailable.
+
+These guards lower the risk but aren't a full sandbox, so read a permission card before you say yes.
+
+**Argus has no login.** It is made for one person on one PC. Don't open its ports (8765 and 8642) to other people.
+
+**Where your data is**
+
+| What | Where |
 |---|---|
-| `agents/orchestrator/` | **Argus**, the main agent (= Hermes's default profile): `SOUL.md` + `config.yaml` |
-| `agents/<name>/` | One folder per specialist (= a Hermes profile of the same name) |
-| `agents/research/` | **Research agent**: web-only tools, cited briefs. Try it: `hermes -p research chat` |
-| `agents/knowledge/` | **Knowledge agent**: answers from your documents in `storage/` with `file:lines` citations, read-only. Try it: `hermes -p knowledge chat` |
-| `agents/files/` | **File agent**: creates, edits, moves and deletes files in `storage/` (deletes go to the trash). Try it: `hermes -p files chat` |
-| `agents/news/` | **News agent**: digest of recent news on a topic, each story marked (read) or (headline only). Try it: `hermes -p news chat` |
-| `agents/weather/` | **Weather agent**: now and up to 16 days ahead for a named place. Try it: `hermes -p weather chat` |
-| `agents/drive/` | **Drive agent**: finds and reads files in your Google Drive and reports what could be cleaned up (no prompt for reading); saves, edits, copies, moves, renames, trashes and restores files, makes folders, and backs up `storage/` (asks once per request). Try it: `hermes -p drive chat` |
-| `agents/calendar/` | **Calendar agent**: what's on, clashes and free time from all your Google calendars (no prompt for reading); adds, moves and cancels events on your main one, with repeats, reminders and guests, and answers invitations (asks once per request, and names everyone Google will email). Try it: `hermes -p calendar chat` |
-| `agents/email/` | **Email agent**: finds, reads and sums up Gmail, says what needs a reply and who hasn't answered (no prompt for reading); sends, replies, forwards and drafts, archives, labels, trashes and restores, makes rules (asks first; every email needs its own yes, with the full text and all addresses on the card). Can't open notes, files or Drive |
-| `agents/finance/` | **Finance agent**: your own money notebook. Writes down spending and income, makes budgets, keeps track of bills, savings goals and who owes whom, reads a bank statement you downloaded (CSV), and tells you what is safe to spend. It can't reach a bank, card or payment app. Asks before deleting or taking over a statement. Try it: `hermes -p finance chat`. Plan and rules: `docs/finance-agent.md` |
-| `plugins/specialist-guard/` | Blocks any tool a delegated specialist isn't configured for |
-| `plugins/knowledge-base/` | `kb_list` / `kb_search` / `kb_read`: read-only, confined to `storage/` |
-| `plugins/news-feed/` | `news_headlines`: recent headlines from Google News RSS (no key; personal use) |
-| `plugins/weather/` | `weather_forecast`: Open-Meteo forecast (no key) |
-| `plugins/drive/` | `drive_search` / `drive_read` / `drive_report` / `drive_create` and tools to make folders, trash, restore, move, copy, edit and back up, through Google's `gwscli`, with one permission prompt per request that changes something; also the fixed `Argus/` folders and the guard that stops Argus's terminal from using Drive unasked |
-| `plugins/google-calendar/` | `calendar_events` / `calendar_free` / `calendar_add` / `calendar_change` / `calendar_delete` / `calendar_reply`, through Google's `gwscli`. Uses the permission and safety code in `plugins/drive/`, so both folders are needed |
-| `plugins/google-mail/` | `mail_search` / `mail_read` / `mail_waiting` / `mail_list` / `mail_send` / `mail_draft` / `mail_sort` / `mail_rule`, through Google's `gwscli`. Uses the permission and safety code in `plugins/drive/`, so both folders are needed |
-| `plugins/finance/` | The 16 `money_*` tools over one notebook on this PC (`storage/.finance/`). No network code. Uses the permission code in `plugins/drive/`, so both folders are needed |
-| `plugins/planner/` | The **Planner**: to-dos in plain words, repeats and undo, in one notebook on this PC (`storage/.planner/`), and the notebook of scheduled jobs (in Hermes's folder). No network code. The clocks are in `web/backend/reminders.py` and `web/backend/jobs.py`. Plan and rules: `docs/planner.md` |
-| `plugins/job-guard/` | While a scheduled job runs, lets it do only what you said yes to: which app, which addresses, which folder, how many. In every profile |
-| `web/` | **Web UI** (React + TypeScript + Tailwind): Chat, Planner, Files, Knowledge, Finance, Agents, Models, Connections. Without the backend it runs in demo mode on a copy of the sample files |
-| `web/server.py`, `web/backend/` | **Web UI backend** (FastAPI, 127.0.0.1:8765): files + trash via `fs.py`, search via `kb.py`, chat via Hermes's API server (127.0.0.1:8642) |
-| `setup.cmd`, `scripts/setup.ps1`, `scripts/setup.py` | One-time setup: Hermes, keys, models, profiles, web page. Safe to run again |
-| `start.cmd`, `scripts/start.ps1`, `scripts/start.py` | Starts Hermes (if needed) and the web UI, and opens the browser |
-| `scripts/deploy.py` | Applies `agents/` and `plugins/` to Hermes. Run with `--dry-run` first |
-| `scripts/make_sample_kb.py` | Writes made-up test documents into `storage/samples/` |
-| `tests/` | Unit tests (`python -m unittest discover tests`), routing eval, retrieval eval |
-| `skills/` | Our custom Hermes skills (`SKILL.md` files) |
-| `.env.example` | Which API keys are needed (real values live only in Hermes's `.env`) |
-| `storage/` | The File agent's sandbox: user files live here (not committed to git) |
-| `docs/LEARNING.md` | Lesson notes, written as we build |
-| `docs/models.md` | Which model each agent uses, and why |
+| Your files, and their trash (`.trash`) | `storage/` |
+| To-dos and money notebook | `storage/.planner/`, `storage/.finance/` |
+| Your model choices | `models/choices.json` |
+| API keys, chats and scheduled jobs | Hermes's folder, `%LOCALAPPDATA%\hermes` |
 
-## Deploying changes
+Git ignores everything in this table that is inside the project folder.
 
-```powershell
-python scripts/deploy.py --dry-run   # preview
-python scripts/deploy.py             # apply (old SOUL.md is backed up)
+## How it works
+
+```
+        Browser (React app)
+                │
+     Web backend (FastAPI, 127.0.0.1:8765) ──── files, search, to-dos, finance,
+                │                               reminders and job clock
+     Hermes Agent (127.0.0.1:8642)
+                │
+              Argus ─────────── Planner tools
+                │ hands over a task
+   ┌────────────┼──────────────────────┐
+On the web   On this PC      In your Google account
+Research     Knowledge       Drive
+News         Files           Calendar
+Weather      Finance         Email
 ```
 
-Then start a new Hermes session: SOUL and memory are loaded at session start.
+- **Each agent is a Hermes profile** with its own instructions, model and tools. Argus picks a specialist by its description
+  and gives it a complete task, because a specialist can't see your chat.
+- **Tools are Hermes plugins** written in Python. The rules (allowed folders, permission, undo) are inside the tools, so they
+  hold whichever model you choose.
+- **The web backend uses the same plugin code** as the agents, so the pages and the chat follow the same rules.
+- **This repo is the source.** `scripts/deploy.py` copies the agents and plugins into Hermes's folder.
 
-## Web UI
+## Code structure
 
-`start.cmd` runs the built page. To work on the UI itself, run it live instead (two terminals; needs Node.js, and `npm install` in `web/`):
-
-```powershell
-.venv\Scripts\python web\server.py     # backend  -> http://127.0.0.1:8765
-cd web; npm run dev                      # UI       -> http://127.0.0.1:5173
+```
+agents/          One folder per agent: SOUL.md (instructions), config.yaml (tools, limits), skin.yaml (look)
+                 orchestrator/ is Argus
+plugins/         The agents' tools and guards (see below)
+skills/          Extra skills for Argus, such as explain-tutor (teaches a concept, then quizzes you)
+models/          catalog.yaml (models, prices, regions) and registry.py (which agent uses which)
+web/
+  server.py      Starts the backend
+  backend/       API routes, chat connection to Hermes, reminders, scheduled jobs, model setup, costs
+  src/           The web app: pages/, chat/, components/, api/, lib/
+scripts/         setup, start, deploy, and a generator for sample documents
+storage/         Your files. Not in git
+tests/           Unit tests, and evals that check a live setup
+docs/            Details about models, the Planner and Finance
+setup.cmd        Installs or updates Argus
+start.cmd        Starts Argus
 ```
 
-**Shortcuts:** Ctrl+K finds files, chats, agents and screens. In Files: Ctrl+B hides the list, Ctrl+S saves, F2 renames,
-Delete moves to the trash (it asks first). Light, dark or "same as Windows" is at the bottom of the menu.
+**Plugins with tools**
 
-**Google Drive:** open Connections and click Connect. The first time only, the page also walks you through
-registering with Google (one click there, one downloaded file).
+| Plugin | Gives |
+|---|---|
+| `knowledge-base` | Listing, searching and reading documents (keywords and meaning combined) |
+| `file-ops` | Working with files in `storage/`, with the trash |
+| `drive`, `google-calendar`, `google-mail` | Google Drive, Calendar and Gmail, through Google's `gwscli` |
+| `finance` | The money notebook. No network code |
+| `planner` | To-dos and the list of scheduled jobs. No network code |
+| `news-feed`, `weather` | Google News headlines and Open-Meteo forecasts, without a key |
 
-**Google Calendar and Gmail:** the Connect buttons below Drive. All share one Google sign-in, so disconnecting one
-disconnects all of them.
+`google-calendar`, `google-mail`, `finance` and `planner` use the permission code in `drive`, so keep these folders together.
 
-Or `cd web; npm run build` once, then only the backend: it serves the built UI on http://127.0.0.1:8765.
+**Plugins that guard or count**
 
-## Roadmap
+| Plugin | Does |
+|---|---|
+| `specialist-guard` | Blocks any tool a specialist isn't set up for |
+| `argus-guard` | Keeps Argus out of its own settings, and makes it say so when a specialist is unavailable |
+| `job-guard` | Holds a scheduled job to what you agreed to: which app, which addresses, which folder, how many |
+| `aws-costs` | Notes the tokens AWS counted for each call, for the costs on the Models page |
 
-0. Setup: install Hermes, connect models
-1. One agent done well: SOUL.md, memory, first skill
-2. Research agent (profile)
-3. Orchestrator + delegation
-4. Knowledge agent (search → embeddings)
-5. File agent (sandboxed to `storage/`)
-6. Google Drive + other free integrations
-7. Always-on: chat gateway + scheduled jobs; file-upload UI
-8. Hardening: test suite, cost/rate limits, prompt-injection defences
+## Working on the code
+
+**Built with:** Python 3.11+ and FastAPI, SQLite, React 19, TypeScript, Tailwind CSS 4 and Vite. Run `setup.cmd` once first.
+
+**Change an agent or plugin**, then apply it and restart Argus:
+
+```powershell
+.venv\Scripts\python scripts\deploy.py --dry-run   # show what would change
+.venv\Scripts\python scripts\deploy.py             # apply it
+```
+
+**Change the web app** with live reload. This needs Node.js, and Hermes must be running for chat. Use two terminals:
+
+```powershell
+.venv\Scripts\python web\server.py    # backend: http://127.0.0.1:8765
+cd web; npm run dev                   # app:     http://127.0.0.1:5173
+```
+
+Without the backend, the app opens in demo mode with sample data. `npm run build` updates the version that `start.cmd` opens.
+
+**Run the unit tests:**
+
+```powershell
+.venv\Scripts\python -m unittest discover tests
+```
+
+The `tests/*_eval.py` scripts are separate: they check how well routing, search and answers work. Most of them ask a real model, which
+uses your quota or costs money.
+
+**Add a model:** copy an entry in `models/catalog.yaml`, change it, and restart Argus. [More about models](docs/models.md)

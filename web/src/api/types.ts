@@ -133,7 +133,7 @@ export interface Soon {
   calendar: string;
 }
 /** How reminders get to you. */
-export interface Reach { pc: boolean; email: boolean; /** A Resend key is saved. */ resend: boolean; to: string; /** Emails waiting at Resend. */ waiting: number; autostart: boolean; problems: { pc?: string; email?: string } }
+export interface Reach { pc: boolean; email: boolean; /** A Resend key is saved. */ resend: boolean; to: string; /** Emails waiting at Resend. */ waiting: number; /** Emails may wait at Resend; false: they go out at their time, with the PC on. */ ahead?: boolean; autostart: boolean; problems: { pc?: string; email?: string } }
 /** Something Argus does by itself at its time (plugins/planner/jobs.py). */
 export interface Job {
   id: number; title: string;

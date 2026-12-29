@@ -17,7 +17,7 @@ import uuid
 from datetime import datetime
 from typing import Callable, Optional
 
-from .resend import Resend, ResendError
+from .resend import STILL_WAITING, Resend, ResendError
 from .toast import ToastError
 
 logger = logging.getLogger("argus.reminders")
@@ -60,7 +60,11 @@ class Reminders:
         return self.book.note("mail_to") or ""
 
     def status(self) -> dict:
-        return {**self.ways(), "resend": bool(self.key()), "to": self.address(), "problems": {k: v for k, v in self.problem.items() if v}, "waiting": len(self.book.mails())}
+        return {**self.ways(), "resend": bool(self.key()), "to": self.address(), "problems": {k: v for k, v in self.problem.items() if v}, "waiting": len(self.book.mails()), "ahead": self.ahead()}
+
+    def ahead(self) -> bool:
+        """May emails wait at Resend? Only if the first check showed that they can be cancelled again."""
+        return self.book.note("mail_ahead", True)
 
     def set_ways(self, **ways) -> None:
         self.book.keep("ways", {**self.ways(), **{k: bool(v) for k, v in ways.items() if k in ("pc", "email")}})
@@ -174,34 +178,34 @@ class Reminders:
         if not key or self.tick() < self.not_before:
             return
         wanted = {}
-        if self.ways()["email"] and to:
+        if self.ways()["email"] and to and self.ahead():
             for b in self.book.ahead(DAYS, WAITING):
                 subject, text = letter(b["title"], b["day"], b["time"], b["at"][:10])
                 wanted[hashlib.sha256(f"{b['todo_id']}|{b['at']}|{to}|{subject}".encode()).hexdigest()[:40]] = (b, subject, text)
-        resend = self.make(key)
+        resend, stuck = self.make(key), False
         try:
             for k, m in waiting.items():
                 if k not in wanted and m["at"] > now:
-                    self._cancel(resend, k, m)
+                    stuck = not self._cancel(resend, k, m) or stuck
             for k, (b, subject, text) in wanted.items():
                 if not waiting.get(k, {}).get("remote"):
                     once = waiting[k]["once"] if k in waiting else uuid.uuid4().hex  # a new one each time: Resend remembers cancelled ones too
                     self.book.keep_mail(k, b["todo_id"], b["at"], "", once)
                     self.book.keep_mail(k, b["todo_id"], b["at"], resend.send(to, subject, text, datetime.fromisoformat(b["at"]), once=once), once)
             if wanted or waiting:
-                self.problem["email"] = None
+                self.problem["email"] = "Resend hasn't cancelled an old reminder yet. Argus keeps trying." if stuck else None
+            if stuck:
+                self.not_before = self.tick() + 60
         except ResendError as exc:  # the reminder isn't lost: at its time it goes out from here
             self.problem["email"] = str(exc)
             self.not_before = self.tick() + (PAUSE * 12 if exc.final else PAUSE)
 
-    def _cancel(self, resend, k: str, m: dict) -> None:
-        try:
-            if m["remote"]:
-                resend.cancel(m["remote"])
-        except ResendError as exc:
-            if exc.status not in (404, 422):  # these: it is already sent or cancelled
-                raise
+    def _cancel(self, resend, k: str, m: dict) -> bool:
+        """False: it still waits at Resend. Then it stays in the notebook, so that it is tried again and never forgotten."""
+        if m["remote"] and resend.cancel(m["remote"]) in STILL_WAITING:
+            return False
         self.book.drop_mail(k)
+        return True
 
     def forget(self) -> None:
         """Before the key goes away: nothing may stay behind at Resend."""
@@ -209,7 +213,8 @@ class Reminders:
             key = self.key()
             for m in self.book.mails():
                 if key and m["at"] > self.book.now().isoformat(timespec="minutes"):
-                    self._cancel(self.make(key), m["key"], m)
+                    if not self._cancel(self.make(key), m["key"], m):
+                        raise ResendError("Resend hasn't cancelled a waiting reminder yet. Try again in a minute")
                 else:
                     self.book.drop_mail(m["key"])
 

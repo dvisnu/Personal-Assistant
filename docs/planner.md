@@ -28,6 +28,8 @@ when you set it up (instead of asking at run time), and there is a chat beside t
 - A time that was already over when you set it never rings. A repeating to-do rings every time, also if you never tick it off.
 - **Notification:** Windows' own, with Snooze. If the PC was off, it comes once when it is back. Four or more at once become one.
 - **Email:** from Argus through Resend. Handed over up to 7 days early (at most 40 waiting), so it arrives with the PC off. Changing or finishing a to-do cancels it.
+  Resend can refuse that right after it took the email ("Email is not scheduled"). Argus then looks up the email's state and tries again, and never counts it as gone before Resend says so.
+  If the first check can't cancel at all, nothing waits at Resend: emails go out at their time, with the PC on.
   Without an own web domain, Resend only delivers to the address of your own account. Your note is never in the email: Resend keeps the text for 30 days.
 - **No key, or Resend fails:** your own Gmail sends it, from you to you. This never asks, because it can only go to your own address.
 - **Start with Windows:** one entry in the list Task Manager shows under Startup apps. start.cmd then only opens the page, and restarts Argus if its files were updated.

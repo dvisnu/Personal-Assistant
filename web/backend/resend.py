@@ -5,14 +5,16 @@ can't reach anybody else, whatever goes wrong here.
 """
 from __future__ import annotations
 
+import time
 from datetime import datetime
-from typing import Optional
+from typing import Callable, Optional
 
 import httpx
 
 URL = "https://api.resend.com"
 SENDER = "Argus <onboarding@resend.dev>"
 KEY = "RESEND_API_KEY"
+STILL_WAITING = ("", "scheduled", "queued")  # an email in one of these states can still go out
 
 
 class ResendError(RuntimeError):
@@ -24,12 +26,13 @@ class ResendError(RuntimeError):
 
 
 class Resend:
-    def __init__(self, key: str, client: Optional[httpx.Client] = None):
+    def __init__(self, key: str, client: Optional[httpx.Client] = None, sleep: Callable[[float], None] = time.sleep):
+        self.sleep = sleep
         self.client, self.headers = client or httpx.Client(timeout=20), {"Authorization": f"Bearer {key}", "User-Agent": "argus"}
 
-    def _call(self, path: str, body: Optional[dict] = None, headers: Optional[dict] = None) -> dict:
+    def _call(self, path: str, body: Optional[dict] = None, headers: Optional[dict] = None, method: str = "POST") -> dict:
         try:
-            r = self.client.post(URL + path, json=body, headers={**self.headers, **(headers or {})})
+            r = self.client.request(method, URL + path, json=body, headers={**self.headers, **(headers or {})})
         except httpx.HTTPError as exc:
             raise ResendError(f"Resend can't be reached ({type(exc).__name__})") from None
         try:
@@ -52,5 +55,26 @@ class Resend:
             raise ResendError("Resend gave no number for the email")
         return str(number)
 
-    def cancel(self, number: str) -> None:
-        self._call(f"/emails/{number}/cancel")
+    def cancel(self, number: str, tries: int = 3) -> str:
+        """Returns what became of the email: "canceled", or "sent"/"delivered"/... if it was too late, or one of STILL_WAITING if
+        Resend didn't cancel it. Right after an email is handed over, Resend can still answer "Email is not scheduled" (seen on
+        25 December 2026), so that answer alone never counts as "gone": its state is looked up, and cancelling is tried again."""
+        state = ""
+        for n in range(tries):
+            if n:
+                self.sleep(min(n, 4))
+            try:
+                self._call(f"/emails/{number}/cancel")
+                return "canceled"
+            except ResendError as exc:
+                if exc.status not in (404, 422) and "not scheduled" not in str(exc).lower():
+                    raise
+            try:
+                state = str(self._call(f"/emails/{number}", method="GET").get("last_event") or "")
+            except ResendError as exc:
+                if exc.status != 404:
+                    raise
+                state = "missing"
+            if state not in (*STILL_WAITING, "missing"):
+                return state
+        return state

@@ -71,7 +71,7 @@ class Planner:
             raise ValueError("write the email address of your Resend account")
         resend = self.make(key)
         try:
-            resend.cancel(resend.send(to, "Argus test", "This email was cancelled. If you see it, cancelling doesn't work.", datetime.now() + timedelta(days=2)))
+            state = resend.cancel(resend.send(to, "Argus test, please ignore", "Argus used this email to check whether it can cancel a reminder.", datetime.now() + timedelta(days=2)), tries=7)
         except ResendError as exc:
             logger.warning("Resend, first check (%s): %s", exc.status, EMAIL.sub("(address)", str(exc)))
             if "testing emails" in str(exc).lower():  # Resend names the right address itself
@@ -81,8 +81,11 @@ class Planner:
                 raise ValueError("this key may only send. Make one with Full access: Argus also has to cancel a reminder when you change a to-do") from None
             raise
         resend.send(to, "Argus can reach you now", "Your reminders will arrive from this address. If this email is in your spam folder, mark it as not spam: then the next ones land in your inbox.")
+        if state != "canceled":
+            logger.warning("Resend, first check: the test email couldn't be cancelled, its state is %r. Emails go out at their time instead of waiting at Resend.", state)
         write_env_key(self.env, KEY, key)
         self.book.keep("mail_to", to)
+        self.book.keep("mail_ahead", state == "canceled")
         self.reminders.wake()
         return self.reach()
 
